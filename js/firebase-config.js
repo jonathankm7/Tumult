@@ -7,7 +7,7 @@ self.HEXHOLD_FIREBASE = {
    projectId: "tumult-6af95",
    storageBucket: "tumult-6af95.firebasestorage.app",
    messagingSenderId: "106614487484",
-   appId: "1:106614487484:web:a22fb12bec1300670453b9"
+   appId: "1:106614487484:web:a22fb12bec1300670453b9",
   // Optional, for turn alerts that arrive while Hexhold is closed (SETUP.md, step 7).
   vapidKey: ""
 };
