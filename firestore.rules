@@ -1,0 +1,82 @@
+rules_version = '2';
+// Hexhold security rules. Paste this whole file into Firebase console > Firestore Database > Rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function game(id) { return get(/databases/$(database)/documents/games/$(id)).data; }
+    function gameAfter(id) { return getAfter(/databases/$(database)/documents/games/$(id)).data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // Lobby records. Anyone signed in (every visitor is, anonymously) can see them, so invite links work.
+    match /games/{id} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.host == me()
+        && request.resource.data.uids == [me()]
+        && request.resource.data.seats[0].uid == me()
+        && request.resource.data.mv == 0
+        && request.resource.data.status in ['open', 'active']
+        && request.resource.data.n == request.resource.data.seats.size()
+        && request.resource.data.n >= 2 && request.resource.data.n <= 6
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40;
+
+      allow update: if signedIn() && (
+        // 1. Sending a turn: only the player whose turn it is, one turn at a time.
+        (resource.data.curUid == me()
+          && request.resource.data.mv == resource.data.mv + 1
+          && changed().hasOnly(['cur', 'curUid', 'turn', 'winner', 'mv', 'status', 'updated']))
+        ||
+        // 2. Joining an open game: add yourself once, nothing else.
+        (resource.data.status == 'open'
+          && !(me() in resource.data.uids)
+          && request.resource.data.uids == resource.data.uids.concat([me()])
+          && request.resource.data.seats.size() == resource.data.seats.size()
+          && request.resource.data.status in ['open', 'active']
+          && changed().hasOnly(['seats', 'uids', 'status', 'curUid', 'updated']))
+        ||
+        // 3. Moving your seat to a new device: needs that seat's private key (see seatkeys below).
+        (request.resource.data.claim is int
+          && get(/databases/$(database)/documents/seatkeys/$(id + '_' + string(request.resource.data.claim))).data.uid == me()
+          && request.resource.data.seats[request.resource.data.claim].uid == me()
+          && request.resource.data.mv == resource.data.mv
+          && changed().hasOnly(['seats', 'uids', 'claim', 'host', 'curUid', 'updated']))
+      );
+
+      // The host can delete a game that is waiting for players or finished.
+      allow delete: if signedIn() && resource.data.host == me() && resource.data.status != 'active';
+    }
+
+    // Packed game state. Written together with the lobby record.
+    match /gstate/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && gameAfter(id).host == me() && request.resource.data.mv == 0;
+      allow update: if signedIn()
+        && game(id).curUid == me()
+        && request.resource.data.mv == resource.data.mv + 1
+        && gameAfter(id).mv == request.resource.data.mv;
+      allow delete: if signedIn() && game(id).host == me();
+    }
+
+    // One private key per seat. Only the seat's current owner can read it (to make a seat link).
+    // Anyone holding the key can move the seat to their device.
+    match /seatkeys/{key} {
+      allow read: if signedIn() && resource.data.uid == me();
+      allow create: if signedIn()
+        && request.resource.data.uid == me()
+        && key == request.resource.data.g + '_' + string(request.resource.data.i)
+        && gameAfter(request.resource.data.g).seats[request.resource.data.i].uid == me()
+        && request.resource.data.k is string && request.resource.data.k.size() >= 16;
+      allow update: if signedIn()
+        && request.resource.data.k == resource.data.k
+        && request.resource.data.uid == me()
+        && changed().hasOnly(['uid']);
+    }
+
+    // Each device's push-alert tokens. Private to that player.
+    match /users/{uid} {
+      allow read, write: if signedIn() && uid == me();
+    }
+  }
+}

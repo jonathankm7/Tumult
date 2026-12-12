@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hexhold</title>
+<meta name="description" content="Hexhold: a turn-based hex island strategy game. Grow your realm, feed your army, and take turns online with friends. No sign-up needed.">
+<meta name="theme-color" content="#1b2a3a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hexhold">
+<script src="js/firebase-config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@400;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--deep:#0a2733;--sea:#0f3d52;--panel:#113a4b;--card:#174a5e;--ink:#eef6f3;--mute:#a7c4ca;--line:#2b6074;--hot:#ff7b5c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--deep);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;overflow-x:clip}
+header{display:flex;align-items:baseline;gap:14px;padding:10px 16px;flex-wrap:wrap;background:var(--deep)}
+h1{font:700 34px/1.05 Fredoka,system-ui,sans-serif;margin:0;letter-spacing:.5px}
+header p{margin:0;color:var(--mute);font-size:15px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+#wrap{position:relative;min-height:0;background:var(--sea);overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#map.drag{cursor:grabbing}
+.h{cursor:pointer}.h:hover{fill-opacity:.82}
+#zoom{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px}
+#zoom button{width:44px;background:rgba(10,39,51,.86);font-size:20px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#zoom button:hover{background:#174a5e}
+#zfit{font-size:14px!important}
+#mini{position:absolute;right:10px;bottom:10px;width:180px;border-radius:10px;box-shadow:0 0 0 2px rgba(255,255,255,.75),0 6px 20px rgba(0,0,0,.45);cursor:crosshair;touch-action:none;background:#0f3d52}
+aside{background:var(--panel);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:8px;vertical-align:-1px;box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.35)}
+#turnbar{display:flex;justify-content:space-between;align-items:center;font:700 22px/1.1 Fredoka,system-ui,sans-serif}
+#turn{color:var(--mute);font:700 16px Nunito,system-ui,sans-serif}
+#terr{background:var(--card);border-radius:14px;padding:12px 14px}
+.food{display:flex;align-items:center;gap:10px}.food svg{width:44px;height:44px;flex:none}
+.food b{font:700 36px/1 Fredoka,system-ui,sans-serif}.food span{color:var(--mute)}
+.bal{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-weight:700}
+.bal span:last-child{color:#c9f28a}.bal .neg{color:var(--hot)!important}
+.warn{margin:8px 0 0;color:var(--hot);font-weight:700}
+.mute{color:var(--mute);margin:0}
+#shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+button{font:inherit;color:inherit;border:0;border-radius:12px;min-height:44px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.buy{display:flex;align-items:center;gap:8px;text-align:left;background:var(--card);padding:6px 10px 6px 6px;box-shadow:inset 0 0 0 2px transparent}
+.buy svg{width:40px;height:40px;flex:none}.buy b{display:block;line-height:1.2}.buy small{color:var(--mute);font-size:13px}
+.buy.on{box-shadow:inset 0 0 0 2px #fff;background:#1f5d75}
+.buy:not(:disabled):hover{background:#1d566c}
+#hint{margin:0;color:var(--mute);min-height:3em}
+#hint.note{color:#ffe2a8;font-weight:700}
+.row{display:flex;gap:8px}.row button{flex:1}
+.pri{background:#fff;color:#0a2733;font-weight:800}.pri:hover{background:#dff3ee}
+.ghost{background:var(--card);font-weight:700}.ghost:hover:not(:disabled){background:#1d566c}
+#spread{display:flex;gap:2px;height:30px;margin:0 16px 10px;border-radius:9px;overflow:hidden;background:var(--card)}
+#spread i{display:flex;align-items:center;justify-content:center;gap:5px;font:800 13px/1 Nunito,system-ui,sans-serif;font-style:normal;color:#0a2733;white-space:nowrap;overflow:hidden;transition:width .45s ease}
+#spread i.cur{box-shadow:inset 0 0 0 3px #fff}
+#spread b{font-weight:800}#spread span{font-weight:700;opacity:.8}
+@media(prefers-reduced-motion:reduce){#spread i{transition:none}}
+#players{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+#players li{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;padding:4px 8px;border-radius:8px}
+#players li.cur{background:var(--card)}#players li.out{opacity:.45}
+#players small{color:var(--mute)}#players b{min-width:2.5em;text-align:right}
+#log{margin:0;font-weight:700;color:#ffe2a8;min-height:1.5em}
+details{background:var(--card);border-radius:12px;padding:10px 14px}
+summary{cursor:pointer;font-weight:800}
+details ul{padding-left:18px;margin:8px 0 0;font-size:15px}details li{margin-bottom:6px}
+#ov{position:fixed;inset:0;background:rgba(5,22,30,.72);display:grid;place-items:center;padding:16px;z-index:5}
+#ov[hidden]{display:none}
+.card{background:var(--panel);border-radius:18px;padding:22px;width:min(440px,100%);max-height:100%;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h2{font:700 32px/1.05 Fredoka,system-ui,sans-serif;margin:0 0 12px}
+.card p{margin:0 0 16px;color:var(--mute)}
+.frm{display:grid;grid-template-columns:auto 1fr;gap:10px 12px;align-items:center;margin-bottom:12px}
+select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 10px;width:100%}
+#prow{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:6px}
+#prow li{display:grid;grid-template-columns:auto 1fr 130px;align-items:center;gap:8px}
+#onl{margin-left:auto;padding:0 14px;align-self:center}
+#badge{display:inline-grid;place-items:center;min-width:22px;height:22px;margin-left:8px;padding:0 6px;border-radius:11px;background:var(--hot);color:#fff;font-weight:800;font-size:13px}
+#badge[hidden]{display:none}
+#mode{margin:-6px 0 0;color:#c9f28a;font-weight:700}
+#mode button{min-height:32px;padding:0 10px;margin:4px 6px 0 0;background:var(--card);font-size:14px}
+#mode .mbtns{display:block}
+#lnk{width:100%;box-sizing:border-box;font:inherit;padding:10px;border-radius:10px;border:1px solid #47607a;background:#13202d;color:inherit}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#fff;color:#0a2733;font-weight:800;padding:12px 18px;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.4);z-index:6;max-width:calc(100% - 32px)}
+#toast[hidden]{display:none}
+.card.wide{width:min(640px,100%)}
+.card h3{font:700 20px/1.2 Fredoka,system-ui,sans-serif;margin:18px 0 8px}
+.glist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.glist li{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 8px 8px 12px}
+.glist .gn{flex:1;display:grid}.glist .gn small{color:var(--mute);font-size:13px}
+.glist button{padding:0 14px;flex:none}
+.glist .seats{display:flex;gap:3px;margin-top:3px}
+.glist .seats i{width:12px;height:12px;border-radius:3px}
+.glist .seats i.open{opacity:.35;outline:1.5px dashed #fff;outline-offset:-1.5px}
+.empty{color:var(--mute);margin:0;font-size:15px}
+.bob{animation:bob 1.3s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-3px)}}
+.pulse{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{stroke-opacity:.3;fill-opacity:.42}}
+@media(prefers-reduced-motion:reduce){.bob,.pulse{animation:none}}
+@media(max-width:860px){html,body{height:auto}body{display:block}main{display:block}#wrap{height:68vh;min-height:340px}aside{overflow:visible}#mini{width:120px}}
+</style>
+</head>
+<body>
+<header><h1>Hexhold</h1><p>Grow your realm, feed your army, take the island.</p><button id="onl" class="ghost">Online games<span id="badge" hidden></span></button></header>
+<div id="spread" role="img" aria-label="Share of the island by realm"></div>
+<main>
+<div id="wrap">
+  <svg id="map" viewBox="0 0 800 600" aria-label="Island map"></svg>
+  <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole island">All</button></div>
+  <canvas id="mini" aria-label="Mini map: tap to move the view"></canvas>
+</div>
+<aside>
+  <div id="turnbar"><span id="who"></span><span id="turn"></span></div>
+  <p id="mode" hidden></p>
+  <div id="terr"></div>
+  <div id="shop"></div>
+  <p id="hint"></p>
+  <div class="row"><button id="undo" class="ghost" title="Undo (R)">Undo</button><button id="nextt" class="ghost" title="Next territory with idle units or food to spend (Tab)">Next</button><button id="end" class="pri">End turn</button></div>
+  <p id="log"></p>
+  <ul id="players"></ul>
+  <details><summary>How to play</summary><ul>
+    <li>Joined hexes of one colour form a territory. A territory of 2+ hexes has a hall that stores its food.</li>
+    <li>Every hex makes 1 food per turn. At the start of your turn each unit eats its upkeep; any unit the store can't feed dies, strongest first.</li>
+    <li>A starved unit leaves a grave. Graves and trees make no food. Move or place a unit on one in your territory to clear it; that ends the unit's turn.</li>
+    <li>A grave left for two of your turns becomes a tree: a palm on the coast, a pine inland. Each round palms creep to neighbouring coast hexes and pines fill hexes that touch two pines (a 25% and 15% chance per hex), so keep clearing them.</li>
+    <li>Spend food on units or towers. Place them inside the territory, or straight onto a neighbouring hex to conquer it.</li>
+    <li>Double-click (or double-tap) a hex to act fast. Idle units go first: the nearest idle Forager moves onto your hex or joins your unit there, and the weakest idle unit strong enough takes an enemy hex. If none is free, it buys a Forager, or the cheapest unit that can take the enemy hex.</li>
+    <li>A unit can take any hex touching its territory if it is stronger than every guard there: units, towers (2) and halls (1) on that hex and on the defender's hexes beside it.</li>
+    <li>Move a unit onto another to combine them: strengths add, up to 4. A Warlord beats everything below it.</li>
+    <li>Moving inside your territory is free. Conquering ends that unit's turn.</li>
+    <li>Cut a hall off and the territory loses its store. The last realm with a territory wins.</li>
+    <li>Online games: start a game, then send the invite link. Friends open it, pick a name and take a seat; nobody needs an account. Your moves stay on your device until you press End turn. The red number shows how many games are waiting for your turn. Use Seat link (under the game) to carry on from another device, and Turn alerts to be told when it's your turn.</li>
+    <li>Once you hold 60% of the island and only AI realms are left, they offer to surrender. Decline and they ask again at 70%, 80% and so on. You can surrender too.</li>
+    <li>Drag to pan, scroll or pinch to zoom, tap the mini map to jump. Keys: Tab (or Next) jumps to the next territory with idle units or food to spend, Shift+Tab goes back, Esc cancels, E ends turn, R or Ctrl+Z undoes, + and − zoom.</li>
+  </ul></details>
+  <div class="row"><button id="resign" class="ghost">Surrender</button><button id="newg" class="ghost">New game</button></div>
+</aside>
+</main>
+<div id="ov" hidden><div class="card" id="card"></div></div>
+<div id="toast" role="status" hidden></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<pattern id="wave" width="64" height="34" patternUnits="userSpaceOnUse"><rect width="64" height="34" fill="#0f3d52"/><path d="M6 22q7-6 14 0M38 9q7-6 14 0" stroke="#fff" stroke-opacity=".09" stroke-width="2" fill="none" stroke-linecap="round"/></pattern>
+<symbol id="t1" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="35.5" rx="11" ry="3" fill="#000" opacity=".28"/>
+  <path d="M30.5 13 29.5 36" stroke="#6b4a2a" stroke-width="1.8"/>
+  <path d="M28 8v5M30.5 7.5v5M33 8v5M28 13h5" stroke="#b9c4c8" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+  <path d="M12 35Q12 22 20 21Q28 22 28 35Z" fill="#8a5a33"/><path d="M14 33Q14 24 18 22.5Q15 27 16 33Z" fill="#a8744a"/>
+  <rect x="12.6" y="28" width="14.8" height="2" fill="#5b3a20"/>
+  <circle cx="29.5" cy="25" r="2" fill="#f2c9a0"/>
+  <circle cx="20" cy="16" r="6" fill="#f2c9a0"/>
+  <path d="M14 12Q15 5 20 5Q25 5 26 12Z" fill="#f2d468"/><ellipse cx="20" cy="12.2" rx="10" ry="2.6" fill="#e2b93c"/>
+  <circle cx="18" cy="17" r=".9" fill="#2a1a10"/><circle cx="22" cy="17" r=".9" fill="#2a1a10"/><path d="M18.5 19.5q1.5 1 3 0" stroke="#a0614a" stroke-width=".8" fill="none"/>
+</symbol>
+<symbol id="t2" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="35.5" rx="11" ry="3" fill="#000" opacity=".28"/>
+  <path d="M31 6 31 36" stroke="#6b4a2a" stroke-width="1.8"/><path d="M31 .5 33.6 7H28.4Z" fill="#dfe6e9"/>
+  <path d="M11 35Q11 21 20 20Q29 21 29 35Z" fill="#3d6b8f"/><path d="M13 33Q13 23 17 21.5Q14.5 27 15.5 33Z" fill="#5585aa"/>
+  <path d="M13 24 27 32" stroke="#e6e0d0" stroke-width="2"/>
+  <circle cx="31" cy="25" r="2" fill="#f2c9a0"/>
+  <circle cx="20" cy="15" r="6" fill="#f2c9a0"/>
+  <path d="M13.5 14Q14 7 20 7Q26 7 26.5 14Z" fill="#a9b9c2"/><rect x="12.5" y="13" width="15" height="2.2" rx="1" fill="#7d8f99"/>
+  <circle cx="18" cy="17" r=".9" fill="#2a1a10"/><circle cx="22" cy="17" r=".9" fill="#2a1a10"/>
+</symbol>
+<symbol id="t3" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="35.5" rx="12" ry="3" fill="#000" opacity=".28"/>
+  <path d="M33 9 33 30" stroke="#eef3f5" stroke-width="2.4"/><path d="M29.5 28h7" stroke="#8a6a2a" stroke-width="2.2"/>
+  <path d="M12 35Q12 21 21 20Q30 21 30 35Z" fill="#b8c4cc"/><path d="M14 33Q14 23 18.5 21.5Q16 27 17 33Z" fill="#dde5ea"/>
+  <rect x="14" y="6" width="14" height="14" rx="6" fill="#d5dee3" stroke="#8a979f"/><rect x="16" y="12" width="10" height="2.2" rx="1" fill="#2b3338"/>
+  <path d="M21 6Q24 0 31 2Q26 3 24.5 7Z" fill="#d64a3a"/>
+  <path d="M5 20h11v8q0 7-5.5 9Q5 35 5 28Z" fill="#c94a3c" stroke="#7a2a22"/><path d="M10.5 22v12M7 26.5h7" stroke="#f3e9d8" stroke-width="1.8"/>
+</symbol>
+<symbol id="t4" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="35.5" rx="13" ry="3.2" fill="#000" opacity=".3"/>
+  <path d="M34.5 5 34.5 31" stroke="#e8eef0" stroke-width="2.8"/><path d="M31 29h7" stroke="#c9a030" stroke-width="2.4"/><circle cx="34.5" cy="32" r="1.6" fill="#c9a030"/>
+  <path d="M8 36Q9 19 21 18Q33 19 34 36Z" fill="#8a2333"/>
+  <path d="M13 35Q13 23 21 22Q29 23 29 35Z" fill="#33323f"/><path d="M21 22v13" stroke="#f0c040" stroke-width="1.6"/>
+  <circle cx="21" cy="15" r="6" fill="#f2c9a0"/><path d="M15.5 16q5.5 9 11 0q-1 4.5-5.5 5-4.5-.5-5.5-5Z" fill="#5a3a24"/>
+  <circle cx="19" cy="15" r=".9" fill="#2a1a10"/><circle cx="23" cy="15" r=".9" fill="#2a1a10"/>
+  <path d="M14 11 15.8 4 18.6 8 21 2.6 23.4 8 26.2 4 28 11Z" fill="#f0c040" stroke="#a07818" stroke-width=".8"/>
+  <circle cx="21" cy="9" r="1.1" fill="#d6304a"/>
+</symbol>
+<symbol id="tower" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="36" rx="12" ry="3" fill="#000" opacity=".3"/>
+  <path d="M11 14h18v22H11Z" fill="#b3ada3"/><path d="M23 14h6v22h-6Z" fill="#8f897f"/>
+  <path d="M9 8h4v3h3V8h3v3h2V8h3v3h3V8h4v7H9Z" fill="#c8c2b8"/><path d="M27 8h4v7h-4Z" fill="#a39d93"/>
+  <path d="M16 36v-7a4 4 0 0 1 8 0v7Z" fill="#4a3426"/><rect x="19" y="18" width="2.4" height="5" rx="1" fill="#2c2a28"/>
+  <path d="M11 20h5M24 26h5M13 31h3" stroke="#8a847a" stroke-width="1"/>
+</symbol>
+<symbol id="hall" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="36" rx="14" ry="3" fill="#000" opacity=".3"/>
+  <path d="M20 9V.8" stroke="#5b3a20" stroke-width="1.4"/><path d="M20 1l9 2.6L20 6.3Z" fill="currentColor" stroke="#fff" stroke-width=".7"/>
+  <path d="M9 20h22v15H9Z" fill="#dcbc8c"/><path d="M24 20h7v15h-7Z" fill="#c09c6c"/>
+  <path d="M5.5 21.5 20 9l14.5 12.5Z" fill="#9a4632"/><path d="M20 9l14.5 12.5H27Z" fill="#7a3426"/>
+  <path d="M17 35v-6a3 3 0 0 1 6 0v6Z" fill="#5b3a20"/><rect x="11.5" y="24" width="4" height="4" fill="#ffe7a0" stroke="#7a5a3a" stroke-width=".8"/>
+</symbol>
+<symbol id="grave" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="35.5" rx="12" ry="3" fill="#000" opacity=".25"/>
+  <path d="M8 35.5q12-9 24 0Z" fill="#6b5236"/><path d="M11 34q4-3 7-3" stroke="#87694a" stroke-width="1.4" fill="none"/>
+  <path d="M13.5 33V18a6.5 6.5 0 0 1 13 0v15Z" fill="#a3a9ac"/><path d="M21.5 33V18.2a6.5 6.5 0 0 0-3.2-5.7A6.5 6.5 0 0 1 26.5 18v15Z" fill="#82888b"/>
+  <path d="M20 18.5v8M16.8 21.5h6.4" stroke="#4d5356" stroke-width="1.9" stroke-linecap="round"/>
+</symbol>
+<symbol id="palm" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="36" rx="10" ry="2.6" fill="#000" opacity=".25"/>
+  <path d="M18.5 36q-1-12 4.5-22" stroke="#8a6238" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+  <path d="M17.6 32h3M18 27h3.2M19.5 22h3M21 17.5h2.6" stroke="#6b4a2a" stroke-width="1"/>
+  <path d="M23 13Q15 8 7 14q8-2 16-1Z" fill="#3f9a4a"/><path d="M23 13q8-6 16 0q-8-2-16 0Z" fill="#53b85e"/>
+  <path d="M23 13Q20 5 11 4q7 3 12 9Z" fill="#53b85e"/><path d="M23 13q4-8 13-8q-8 2-13 8Z" fill="#3f9a4a"/>
+  <path d="M23 13q2 7-4 11q2.5-5 4-11Z" fill="#3f9a4a"/><path d="M23 13q6 3 7 10q-3-6-7-10Z" fill="#2f8540"/>
+  <circle cx="21.8" cy="14.6" r="1.7" fill="#6b4a2a"/><circle cx="24.4" cy="14.8" r="1.6" fill="#5b3a20"/>
+</symbol>
+<symbol id="pine" viewBox="0 0 40 40">
+  <ellipse cx="20" cy="36" rx="10" ry="2.6" fill="#000" opacity=".25"/>
+  <rect x="18.5" y="29" width="3" height="7" fill="#6b4a2a"/>
+  <path d="M20 16 33 31H7Z" fill="#2c6e42"/><path d="M20 16 33 31H20Z" fill="#1d5230"/>
+  <path d="M20 9 30.5 23h-21Z" fill="#33804c"/><path d="M20 9 30.5 23H20Z" fill="#245e39"/>
+  <path d="M20 3 28 15H12Z" fill="#3b8f55"/><path d="M20 3 28 15H20Z" fill="#2b6d43"/>
+</symbol>
+</defs>
+</svg>
+
+<script>
+{
+/* ================= ENGINE (pure state + actions; JSON-serialisable for future multiplayer) ================= */
+const SZ=30,R3=Math.sqrt(3);
+const TIERS=[null,{n:'Forager',c:10,u:2},{n:'Spearman',c:20,u:6},{n:'Knight',c:30,u:18},{n:'Warlord',c:40,u:54}];
+const TOWER=15,GRAVE=2,PALM=.25,PINE=.15;
+const SIZES={s:[22,17,'Small'],m:[32,24,'Medium'],l:[44,33,'Large'],x:[58,43,'Huge']};
+const PAL=[['Moss','#9fcf63','#4f7a22'],['Coral','#f08a68','#a8452a'],['Saffron','#f3c74f','#9a7210'],['Lilac','#b79be6','#6146a0'],['Sky','#74c3e6','#2a7299'],['Rose','#ef9ac0','#a5406a']];
+const OFF=[[[1,0],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1]],[[1,0],[1,1],[0,1],[-1,0],[0,-1],[1,-1]]]; // E,SE,SW,W,NW,NE (odd rows shifted right)
+let NB=null,NBk='';
+function N(s){const k=s.w+'x'+s.h;if(k!==NBk){NBk=k;NB=[];for(let i=0;i<s.w*s.h;i++){const q=i%s.w,r=(i/s.w)|0;NB.push(OFF[r&1].map(([a,b])=>{const x=q+a,y=r+b;return x<0||y<0||x>=s.w||y>=s.h?-1:y*s.w+x}))}}return NB}
+function rng(seed){let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function vnoise(R,w,h,cell){
+  const gw=Math.ceil(w/cell)+3,gh=Math.ceil(h/cell)+3,G=[];for(let i=0;i<gw*gh;i++)G.push(R());
+  return(x,y)=>{x/=cell;y/=cell;const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy),g=(a,b)=>G[b*gw+a];
+    return(g(xi,yi)*(1-sx)+g(xi+1,yi)*sx)*(1-sy)+(g(xi,yi+1)*(1-sx)+g(xi+1,yi+1)*sx)*sy};
+}
+
+function newGame(cfg){
+  const [w,h]=SIZES[cfg.size]||SIZES.l;
+  for(let tries=0;;tries++){
+    const R=rng(cfg.seed+tries*7919);
+    const s={w,h,hx:[],players:cfg.players.map(p=>({ai:p.ai,alive:true})),cur:0,turn:1,winner:-1,seed:cfg.seed};
+    const NN=N(s),n=w*h;
+    const n1=vnoise(R,w,h,Math.max(4,w/4.5)),n2=vnoise(R,w,h,Math.max(2.5,w/11)),n3=vnoise(R,w,h,2.2);
+    const val=[],inner=[];
+    for(let i=0;i<n;i++){
+      const q=i%w,r=(i/w)|0,px=q+.5*(r&1),py=r*.866;
+      const x=px/w-.5,y=r/h-.5,d=Math.hypot(x,y*1.05);
+      val.push(n1(px,py)*.55+n2(px,py)*.3+n3(px,py)*.15-d*1.1);
+      if(q>0&&r>0&&q<w-1&&r<h-1)inner.push(i);
+    }
+    const sorted=inner.map(i=>val[i]).sort((a,b)=>b-a),th=sorted[Math.floor(sorted.length*.6)];
+    const L=new Array(n).fill(0);for(const i of inner)if(val[i]>=th)L[i]=1;
+    const seen=new Array(n).fill(false);let best=[];
+    for(let i=0;i<n;i++){if(!L[i]||seen[i])continue;const c=[i];seen[i]=true;for(let k=0;k<c.length;k++)for(const j of NN[c[k]])if(j>=0&&L[j]&&!seen[j]){seen[j]=true;c.push(j)}if(c.length>best.length)best=c}
+    if(best.length<inner.length*.42&&tries<20)continue;
+    for(let i=0;i<n;i++)s.hx.push({land:false,o:-1,u:0,m:false,tw:false,cap:false,f:0,g:0,tr:0});
+    s.rs=cfg.seed|0;
+    // Balanced start: every realm gets the same number of hexes; pick the deal (then refine with swaps)
+    // where realms have the most similar amount of land in real territories and similar biggest territories.
+    const P=s.players.length,cells=best.slice();
+    const unfair=own=>{
+      const seen=new Uint8Array(n),A=new Array(P).fill(0),B=new Array(P).fill(0);
+      for(const i of cells){if(seen[i])continue;const o=own[i],c=[i];seen[i]=1;
+        for(let k=0;k<c.length;k++)for(const j of NN[c[k]])if(j>=0&&!seen[j]&&own[j]===o){seen[j]=1;c.push(j)}
+        if(c.length>=2)A[o]+=c.length;if(c.length>B[o])B[o]=c.length}
+      const rg=a=>Math.max(...a)-Math.min(...a);return rg(A)+2*rg(B);
+    };
+    let own=null,bs=1e9;
+    for(let d=0;d<30;d++){
+      for(let i=cells.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[cells[i],cells[j]]=[cells[j],cells[i]]}
+      const o=new Int8Array(n).fill(-1);cells.forEach((k,i)=>{o[k]=i%P});
+      const v=unfair(o);if(v<bs){bs=v;own=o}
+    }
+    for(let it=0;it<500&&bs>0;it++){
+      const a=cells[Math.floor(R()*cells.length)],b=cells[Math.floor(R()*cells.length)];if(own[a]===own[b])continue;
+      [own[a],own[b]]=[own[b],own[a]];const v=unfair(own);if(v<=bs)bs=v;else [own[a],own[b]]=[own[b],own[a]];
+    }
+    cells.forEach(k=>{const x=s.hx[k];x.land=true;x.o=own[k]});
+    fix(s);
+    for(const t of s.ts)if(t.cap>=0)s.hx[t.cap].f=t.hexes.length*2;
+    checkAlive(s);
+    return s;
+  }
+}
+function str(h){return Math.max(h.u,h.tw?2:0,h.cap?1:0)}
+function prot(s,i){const h=s.hx[i];let p=str(h);for(const j of N(s)[i])if(j>=0&&s.hx[j].land&&s.hx[j].o===h.o)p=Math.max(p,str(s.hx[j]));return p}
+function terrAt(s,i){const t=s.tid[i];return t>=0?s.ts[t]:null}
+function upk(s,t){let u=0;for(const k of t.hexes){const h=s.hx[k];if(h.u)u+=TIERS[h.u].u}return u}
+function inc(s,t){let c=0;for(const k of t.hexes)if(!s.hx[k].g&&!s.hx[k].tr)c++;return c}
+function rnd(s){const a=s.rs=(s.rs+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+function coastal(s,i){return N(s)[i].some(j=>j<0||!s.hx[j].land)}
+// Once per round: palms creep along the coast, pines fill hexes that touch two pines.
+function grow(s){
+  const NN=N(s),add=[];
+  s.hx.forEach((h,i)=>{
+    if(!h.land||h.u||h.tw||h.cap||h.g||h.tr)return;
+    let pine=0,palm=0;for(const j of NN[i])if(j>=0){const x=s.hx[j];if(x.tr===2)pine++;else if(x.tr===1)palm++}
+    if(palm&&coastal(s,i)&&rnd(s)<PALM)add.push([i,1]);
+    else if(pine>=2&&rnd(s)<PINE)add.push([i,2]);
+  });
+  for(const [i,t] of add)s.hx[i].tr=t;
+}
+
+// Recompute territories; merge/split halls and their food.
+function fix(s){
+  const n=s.hx.length,tid=new Array(n).fill(-1),ts=[],NN=N(s);
+  for(let i=0;i<n;i++){
+    const h=s.hx[i];if(!h.land||tid[i]>=0)continue;
+    const id=ts.length,hexes=[i];tid[i]=id;
+    for(let q=0;q<hexes.length;q++)for(const j of NN[hexes[q]])if(j>=0&&tid[j]<0&&s.hx[j].land&&s.hx[j].o===h.o){tid[j]=id;hexes.push(j)}
+    const t={o:h.o,hexes,cap:-1};ts.push(t);
+    const caps=hexes.filter(k=>s.hx[k].cap);
+    if(hexes.length<2){caps.forEach(k=>{s.hx[k].cap=false;s.hx[k].f=0});continue}
+    if(caps.length){
+      let keep=caps[0],tot=0;caps.forEach(k=>{tot+=s.hx[k].f;if(s.hx[k].f>s.hx[keep].f)keep=k});
+      caps.forEach(k=>{if(k!==keep){s.hx[k].cap=false;s.hx[k].f=0}});s.hx[keep].f=tot;t.cap=keep;
+    }else{
+      const inner=k=>NN[k].filter(j=>j>=0&&tid[j]===id).length;
+      let spot=-1,bv=-1;
+      for(const k of hexes){const x=s.hx[k];if(x.u||x.tw||x.g||x.tr)continue;const v=inner(k);if(v>bv){bv=v;spot=k}}
+      if(spot<0)spot=hexes.find(k=>!s.hx[k].u)??-1;
+      if(spot>=0){const d=s.hx[spot];d.tw=false;d.g=0;d.tr=0;d.cap=true;d.f=0;t.cap=spot}
+    }
+  }
+  s.tid=tid;s.ts=ts;
+}
+// AI realms offer to surrender to a human who holds a big enough share of the island,
+// as long as every other realm still standing is an AI. Declining raises the bar by 10%.
+function share(s,p){let a=0,b=0;for(const h of s.hx)if(h.land){b++;if(h.o===p)a++}return b?a/b:0}
+function offerable(s,p){
+  const pl=s.players[p];if(!pl||pl.ai||!pl.alive||s.winner>=0)return false;
+  const others=s.players.filter((q,i)=>i!==p&&q.alive);
+  return others.length>0&&others.every(q=>q.ai)&&share(s,p)>=(s.offerAt??.6);
+}
+function checkAlive(s){
+  s.players.forEach((pl,i)=>{pl.alive=!pl.resigned&&s.ts.some(t=>t.o===i&&t.hexes.length>=2)});
+  const al=[];s.players.forEach((p,i)=>{if(p.alive)al.push(i)});
+  if(al.length===1)s.winner=al[0];
+}
+// Legal destinations for a unit at `from` (or a freshly bought unit when from<0) of strength `tier` in territory t.
+function targets(s,from,tier,t){
+  const out=new Map();if(!t)return out;
+  const h=from>=0?s.hx[from]:null;if(h&&h.m)return out;
+  const p=t.o,NN=N(s),id=s.tid[t.hexes[0]],seen=new Set();
+  for(const k of t.hexes){
+    if(k===from)continue;const x=s.hx[k];
+    if(x.u){if(x.u+tier<=4)out.set(k,'merge')}
+    else if(x.g||x.tr)out.set(k,'clear');
+    else if(!x.tw&&!x.cap)out.set(k,'move');
+  }
+  for(const k of t.hexes)for(const j of NN[k]){
+    if(j<0||seen.has(j))continue;seen.add(j);
+    const x=s.hx[j];if(!x.land||x.o===p||s.tid[j]===id)continue;
+    if(tier>prot(s,j))out.set(j,'take');
+  }
+  return out;
+}
+function place(s,to,tier,moved,kind,p){
+  const d=s.hx[to];
+  if(kind==='move'){d.u=tier;d.m=moved}
+  else if(kind==='merge'){d.u+=tier;d.m=d.m||moved}
+  else if(kind==='clear'){d.u=tier;d.m=true;d.g=0;d.tr=0}
+  else{d.o=p;d.u=tier;d.m=true;d.tw=false;d.cap=false;d.f=0;d.g=0;d.tr=0}
+}
+function startTurn(s){
+  const p=s.cur;s.died=0;
+  const kill=k=>{const h=s.hx[k];h.u=0;h.m=false;h.g=GRAVE;s.died++};
+  s.hx.forEach((h,i)=>{if(h.o===p){h.m=false;if(h.g){h.g--;if(!h.g)h.tr=coastal(s,i)?1:2}}});
+  for(const t of s.ts){
+    if(t.o!==p)continue;
+    const us=t.hexes.filter(k=>s.hx[k].u).sort((a,b)=>s.hx[b].u-s.hx[a].u);
+    if(t.cap<0){us.forEach(kill);continue}
+    const c=s.hx[t.cap];c.f+=inc(s,t);
+    for(const k of us){const up=TIERS[s.hx[k].u].u;if(c.f>=up)c.f-=up;else kill(k)}
+  }
+  fix(s);
+}
+function nextTurn(s){
+  let n=s.cur,round=false;
+  for(let g=0;g<s.players.length;g++){n=(n+1)%s.players.length;if(n===0){s.turn++;round=true}if(s.players[n].alive)break}
+  if(round)grow(s);
+  s.cur=n;startTurn(s);
+}
+// The single entry point that changes a game. Returns false if the action is illegal.
+function act(s,a){
+  if(s.winner>=0)return false;
+  const p=s.cur;
+  if(a.type==='move'){
+    const h=s.hx[a.from];if(!h||h.o!==p||!h.u)return false;
+    const kind=targets(s,a.from,h.u,terrAt(s,a.from)).get(a.to);if(!kind)return false;
+    const tier=h.u,m=h.m;h.u=0;h.m=false;place(s,a.to,tier,m,kind,p);
+  }else if(a.type==='buy'){
+    const t=s.ts.find(t=>t.cap===a.t&&t.o===p);if(!t)return false;
+    const c=s.hx[t.cap];
+    if(a.tier==='tower'){
+      const d=s.hx[a.to];if(c.f<TOWER||s.tid[a.to]!==s.tid[t.cap]||d.u||d.tw||d.cap||d.g||d.tr)return false;
+      d.tw=true;c.f-=TOWER;
+    }else{
+      const T=TIERS[a.tier];if(!T||c.f<T.c)return false;
+      const kind=targets(s,-1,a.tier,t).get(a.to);if(!kind)return false;
+      c.f-=T.c;place(s,a.to,a.tier,false,kind,p);
+    }
+  }else if(a.type==='end'){nextTurn(s);return true}
+  else if(a.type==='resign'){
+    s.players[p].resigned=true;checkAlive(s);
+    if(s.winner>=0)s.how='resign';else nextTurn(s);
+    return true;
+  }else if(a.type==='accept'){
+    if(!offerable(s,p))return false;
+    s.winner=p;s.how='surrender';return true;
+  }
+  else return false;
+  fix(s);checkAlive(s);return true;
+}
+
+/* ================= AI ================= */
+function score(s,k,p){
+  const h=s.hx[k],NN=N(s);let v=4+Math.random()*2;
+  if(h.cap)v+=24+h.f*.5;if(h.u)v+=8*h.u;if(h.tw)v+=10;
+  const own=new Set();let c=0;
+  for(const j of NN[k])if(j>=0&&s.hx[j].land&&s.hx[j].o===p){c++;own.add(s.tid[j])}
+  v+=c*1.5;if(own.size>1)v+=12;
+  return v;
+}
+function borders(s,t){
+  const p=t.o,NN=N(s),seen=new Set(),out=[];
+  for(const k of t.hexes)for(const j of NN[k]){if(j<0||seen.has(j))continue;seen.add(j);const x=s.hx[j];if(!x.land||x.o===p)continue;out.push({j,pr:prot(s,j),v:score(s,j,p)})}
+  return out;
+}
+function aiTurn(s){
+  const p=s.cur,NN=N(s),rep=new Set();
+  for(let guard=0;guard<3000&&s.winner<0;guard++){
+    let mv=null,buy=null;
+    for(const t of s.ts){
+      if(t.o!==p)continue;
+      const units=t.hexes.filter(k=>s.hx[k].u&&!s.hx[k].m),c=t.cap>=0?s.hx[t.cap]:null;
+      if(!units.length&&(!c||c.f<10))continue;
+      const B=borders(s,t);if(!B.length)continue;
+      for(const i of units){const u=s.hx[i].u;for(const b of B)if(u>b.pr){const v=b.v-u*.5;if(!mv||v>mv.v)mv={v,a:{type:'move',from:i,to:b.j}}}}
+      if(mv||!c)continue;
+      const income=inc(s,t),up=upk(s,t);
+      for(let tier=1;tier<=4;tier++){
+        const T=TIERS[tier];if(c.f<T.c)break;
+        const net=income+1-up-T.u;if(net<0&&c.f-T.c<-net*2)continue;
+        for(const b of B)if(b.pr===tier-1){const v=b.v-T.c/4;if(v>0&&(!buy||v>buy.v))buy={v,a:{type:'buy',t:t.cap,tier,to:b.j}}}
+      }
+    }
+    if(mv){act(s,mv.a);continue}
+    if(buy){act(s,buy.a);continue}
+    let placed=false;
+    for(const t of s.ts){
+      if(t.o!==p||t.cap<0||t.hexes.length<6)continue;
+      const c=s.hx[t.cap],tw=t.hexes.filter(k=>s.hx[k].tw).length;
+      if(c.f<TOWER+6||tw>=t.hexes.length/7)continue;
+      let bk=-1,bv=1;
+      for(const k of t.hexes){const h=s.hx[k];if(h.u||h.tw||h.cap||h.g||prot(s,k)>=2)continue;let e=0;for(const j of NN[k])if(j>=0&&s.hx[j].land&&s.hx[j].o!==p)e++;if(e>bv){bv=e;bk=k}}
+      if(bk>=0){act(s,{type:'buy',t:t.cap,tier:'tower',to:bk});placed=true;break}
+    }
+    if(placed)continue;
+    // clear graves and trees: idle units first, otherwise a Forager if the territory can afford one
+    let cleared=false;
+    for(const t of s.ts){
+      if(t.o!==p)continue;
+      const blocked=t.hexes.filter(k=>s.hx[k].g||s.hx[k].tr);if(!blocked.length)continue;
+      const idle=t.hexes.find(k=>s.hx[k].u&&!s.hx[k].m);
+      if(idle!==undefined){const k=blocked[0];act(s,{type:'move',from:idle,to:k});cleared=true;break}
+      if(t.cap<0)continue;
+      const c=s.hx[t.cap];
+      if(blocked.length>=3&&c.f>=TIERS[1].c+4&&inc(s,t)-upk(s,t)-TIERS[1].u>=1){act(s,{type:'buy',t:t.cap,tier:1,to:blocked[0]});cleared=true;break}
+    }
+    if(cleared)continue;
+    const front=k=>NN[k].filter(j=>j>=0&&s.hx[j].land&&s.hx[j].o!==p).length;
+    const units=[];s.hx.forEach((h,i)=>{if(h.o===p&&h.u&&!h.m)units.push(i)});
+    for(const i of units){
+      const t=terrAt(s,i);if(!t||t.cap<0)continue;
+      let bk=-1,bv=front(i);
+      for(const [k,kind] of targets(s,i,s.hx[i].u,t))if(kind==='move'&&!rep.has(k)){const v=front(k);if(v>bv){bv=v;bk=k}}
+      if(bk>=0){rep.add(bk);act(s,{type:'move',from:i,to:bk})}
+    }
+    break;
+  }
+}
+
+/* ================= UI ================= */
+const $=id=>document.getElementById(id);
+const mapEl=$('map'),wrap=$('wrap'),ov=$('ov'),card=$('card'),mini=$('mini'),mbase=document.createElement('canvas');
+const KEY='hexhold-save-1';
+const CORN=[0,1,2,3,4,5].map(k=>{const a=Math.PI/180*(60*k-30);return [Math.cos(a)*SZ,Math.sin(a)*SZ]});
+const HEXW=R3*SZ;
+let S=null,sel=null,selT=-1,undo=[],busy=false,watch=false,msg='',news=[],note='';
+let cam=null,BB=null,VB=[0,0,800,600],mm=null,needFocus=true;
+const cfg={n:4,size:'l',ai:[false,true,true,true,true,true]};
+
+function C(i){const q=i%S.w,r=(i/S.w)|0;return [HEXW*(q+.5*(r&1)),1.5*SZ*r]}
+function poly(i,dy=0){const [x,y]=C(i);return CORN.map(([a,b])=>(x+a).toFixed(1)+','+(y+b+dy).toFixed(1)).join(' ')}
+function human(){
+  if(!S||S.winner>=0||S.players[S.cur].ai||busy)return false;
+  if(!online)return true;
+  const g=ON.games.get(online.id);
+  return !!g&&g.status==='active'&&g.seats?.[S.cur]?.uid===ON.me&&!!ON.me;
+}
+function count(p){let c=0;for(const h of S.hx)if(h.land&&h.o===p)c++;return c}
+function biggest(p){let b=null;for(const t of S.ts)if(t.o===p&&t.cap>=0&&(!b||t.hexes.length>b.hexes.length))b=t;return b?b.cap:-1}
+function save(){
+  try{
+    if(online){if(human())localStorage.setItem('hexhold-draft-'+online.id,JSON.stringify({mv:online.mv,s:pack(S)}))}
+    else localStorage.setItem(KEY,JSON.stringify(S));
+  }catch(e){}
+}
+
+/* ---------- camera ---------- */
+function vsize(){return [wrap.clientWidth||800,wrap.clientHeight||600]}
+function zlim(){const [W,H]=vsize(),lo=Math.min(W/BB.w,H/BB.h);return [lo,Math.max(lo,Math.min(2.2,W/(HEXW*6)))]}
+function applyCam(){
+  if(!BB)return;
+  const [W,H]=vsize(),[lo,hi]=zlim();
+  if(!cam)cam={x:BB.x+BB.w/2,y:BB.y+BB.h/2,z:lo};
+  cam.z=Math.min(hi,Math.max(lo,cam.z));
+  const hw=W/2/cam.z,hh=H/2/cam.z;
+  cam.x=hw*2>=BB.w?BB.x+BB.w/2:Math.min(BB.x+BB.w-hw,Math.max(BB.x+hw,cam.x));
+  cam.y=hh*2>=BB.h?BB.y+BB.h/2:Math.min(BB.y+BB.h-hh,Math.max(BB.y+hh,cam.y));
+  VB=[cam.x-hw,cam.y-hh,hw*2,hh*2];
+  mapEl.setAttribute('viewBox',VB.map(v=>v.toFixed(1)).join(' '));
+  drawMini();
+}
+function focus(i){if(i<0)return;const [x,y]=C(i);cam={x,y,z:cam&&cam.z>0?Math.max(cam.z,.85):.85};applyCam()}
+function zoomAt(f,px,py){
+  const [W,H]=vsize();if(px==null){px=W/2;py=H/2}
+  const mx=VB[0]+px/cam.z,my=VB[1]+py/cam.z;
+  const [lo,hi]=zlim();cam.z=Math.min(hi,Math.max(lo,cam.z*f));
+  cam.x=mx-(px-W/2)/cam.z;cam.y=my-(py-H/2)/cam.z;applyCam();
+}
+
+/* ---------- mini map ---------- */
+function buildMini(){
+  const W=mini.clientWidth||180,sc=W/BB.w,H=Math.round(BB.h*sc),d=window.devicePixelRatio||1;
+  mini.style.height=H+'px';
+  for(const c of [mini,mbase]){c.width=Math.round(W*d);c.height=Math.round(H*d)}
+  const g=mbase.getContext('2d');
+  g.setTransform(d*sc,0,0,d*sc,-BB.x*d*sc,-BB.y*d*sc);
+  g.fillStyle='#0f3d52';g.fillRect(BB.x,BB.y,BB.w,BB.h);
+  S.hx.forEach((h,i)=>{
+    if(!h.land)return;const [x,y]=C(i);
+    g.beginPath();CORN.forEach(([a,b],k)=>k?g.lineTo(x+a*1.08,y+b*1.08):g.moveTo(x+a*1.08,y+b*1.08));g.closePath();
+    g.fillStyle=PAL[h.o][1];g.fill();
+    if(h.cap||h.u||h.tr){g.fillStyle=h.cap?'#fff':h.tr?'#1f5a34':'rgba(10,30,40,.75)';g.beginPath();g.arc(x,y,h.cap?11:h.tr?10:8,0,7);g.fill()}
+  });
+  mm={sc,d};
+}
+function drawMini(){
+  if(!mm)return;const g=mini.getContext('2d'),{sc,d}=mm;
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,mini.width,mini.height);g.drawImage(mbase,0,0);
+  g.strokeStyle='#fff';g.lineWidth=2*d;
+  g.strokeRect((VB[0]-BB.x)*sc*d,(VB[1]-BB.y)*sc*d,VB[2]*sc*d,VB[3]*sc*d);
+}
+
+/* ---------- drawing ---------- */
+function curTargets(){
+  if(!sel||!human())return new Map();
+  if(sel.kind==='unit'){const h=S.hx[sel.from];return h.o===S.cur&&h.u?targets(S,sel.from,h.u,terrAt(S,sel.from)):new Map()}
+  const t=S.ts.find(t=>t.cap===sel.t&&t.o===S.cur);if(!t)return new Map();
+  if(sel.kind==='buy')return targets(S,-1,sel.tier,t);
+  const m=new Map();for(const k of t.hexes){const x=S.hx[k];if(!x.u&&!x.tw&&!x.cap&&!x.g&&!x.tr)m.set(k,'move')}return m;
+}
+function renderMap(){
+  const s=S,NN=N(s),tg=curTargets(),land=[];
+  s.hx.forEach((h,i)=>{if(h.land)land.push(i)});
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const i of land){const [x,y]=C(i);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
+  const m=SZ*1.6;BB={x:x0-m,y:y0-m-8,w:x1-x0+2*m,h:y1-y0+2*m+16};
+  const parts=[],cl=[],be=[];let bd='',st='';
+  const selTid=selT>=0&&s.hx[selT]&&s.hx[selT].o===s.cur&&human()?s.tid[selT]:-2;
+  for(const i of land){
+    const P=poly(i),pc=PAL[s.hx[i].o],[x,y]=C(i);
+    cl.push(`<polygon points="${poly(i,7)}"/>`);be.push(`<polygon points="${P}"/>`);
+    parts.push(`<polygon class="h" data-i="${i}" points="${P}" fill="${pc[1]}" stroke="${pc[2]}"/>`);
+    NN[i].forEach((j,d)=>{
+      const jl=j>=0&&s.hx[j].land,b1=jl&&j>i&&s.hx[j].o!==s.hx[i].o,b2=s.tid[i]===selTid&&(!jl||s.tid[j]!==selTid);
+      if(!b1&&!b2)return;
+      const a=CORN[d],b=CORN[(d+1)%6],e=`M${(x+a[0]).toFixed(1)} ${(y+a[1]).toFixed(1)}L${(x+b[0]).toFixed(1)} ${(y+b[1]).toFixed(1)}`;
+      if(b1)bd+=e;if(b2)st+=e;
+    });
+  }
+  let a=`<rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#wave)"/>`;
+  a+=`<g fill="#072029" stroke="#072029" stroke-width="9" stroke-linejoin="round">${cl.join('')}</g>`;
+  a+=`<g fill="#e8d6a2" stroke="#e8d6a2" stroke-width="9" stroke-linejoin="round">${be.join('')}</g>`;
+  a+=`<g stroke-width="1" stroke-opacity=".5">${parts.join('')}</g>`;
+  a+=`<g pointer-events="none" fill="none" stroke-linecap="round"><path d="${bd}" stroke="#123341" stroke-opacity=".7" stroke-width="2.6"/><path d="${st}" stroke="#fff" stroke-width="3.6"/>`;
+  if(sel&&sel.kind==='unit'&&human())a+=`<polygon points="${poly(sel.from)}" fill="#fff" fill-opacity=".28" stroke="#fffbe0" stroke-width="3"/>`;
+  for(const [k,kind] of tg){
+    const [x,y]=C(k);
+    if(kind==='take')a+=`<circle class="pulse" cx="${x}" cy="${y}" r="15" fill="#fff" fill-opacity=".2" stroke="#fff" stroke-width="2.5" stroke-dasharray="5 4"/>`;
+    else if(kind==='merge')a+=`<circle cx="${x}" cy="${y}" r="16" stroke="#fff" stroke-width="2.5"/>`;
+    else if(kind==='clear')a+=`<circle cx="${x}" cy="${y}" r="17" stroke="#ffe2a8" stroke-width="2.5" stroke-dasharray="2 4"/>`;
+    else a+=`<circle cx="${x}" cy="${y}" r="5" fill="#fff" fill-opacity=".85" stroke="none"/>`;
+  }
+  const me=human(),sp=[];
+  for(const i of land){
+    const h=s.hx[i];if(!h.cap&&!h.tw&&!h.u&&!h.g&&!h.tr)continue;
+    const [x,y]=C(i),id=h.cap?'hall':h.tw?'tower':h.u?'t'+h.u:h.g?'grave':h.tr===1?'palm':'pine';
+    const u=`<use href="#${id}" x="${(x-20).toFixed(1)}" y="${y-27}" width="40" height="40" color="${PAL[h.o][2]}"/>`;
+    if(h.u&&h.o===s.cur&&me)sp.push(h.m?`<g opacity=".7">${u}</g>`:`<g class="bob">${u}</g>`);else sp.push(u);
+    if(h.cap&&me&&h.o===s.cur){const w=String(h.f).length*7+10;sp.push(`<g transform="translate(${(x+6).toFixed(1)} ${y-22})"><rect x="0" y="-9" width="${w}" height="16" rx="8" fill="#0b2a36" stroke="none"/><text x="${w/2}" y="3.5" fill="#fff" stroke="none" font-size="11.5" font-weight="800" text-anchor="middle" font-family="Nunito,system-ui,sans-serif">${h.f}</text></g>`)}
+  }
+  a+=sp.join('')+'</g>';
+  mapEl.innerHTML=a;
+  buildMini();applyCam();
+}
+
+function renderPanel(){
+  const s=S,pc=PAL[s.cur],pl=s.players[s.cur],me=human();
+  const g=online?ON.games.get(online.id):null;
+  const seatName=i=>seatLabel(g?.seats?.[i]);
+  $('who').innerHTML=`<i class="sw" style="background:${pc[1]}"></i>${pc[0]}${pl.ai?' is planning…':"'s turn"}`;
+  const mode=$('mode');
+  if(online){
+    mode.hidden=false;
+    const status=!g?'Loading…':g.status==='open'?`Waiting for players (${g.seats.filter(x=>!x.ai&&x.uid).length} of ${g.seats.filter(x=>!x.ai).length} joined)`:g.status==='over'?'Game over':me?'Your turn':`Waiting for ${seatName(s.cur)}`;
+    const mineSeat=(g?.seats||[]).some(x=>x.uid===ON.me);
+    mode.innerHTML=`Online: ${esc(g?.name||'game')} · ${esc(status)}<span class="mbtns"><button id="mode-games">Games</button>${g?.status==='open'?'<button id="mode-inv">Invite</button>':''}${mineSeat?'<button id="mode-seat" title="Open your seat on another device">Seat link</button>':''}</span>`;
+    $('mode-games').onclick=showLobby;
+    if($('mode-inv'))$('mode-inv').onclick=()=>invite(online.id);
+    if($('mode-seat'))$('mode-seat').onclick=seatLink;
+  }else mode.hidden=true;
+  $('turn').textContent='Turn '+s.turn;
+  const t=selT>=0?terrAt(s,selT):null,mine=me&&t&&t.o===s.cur&&t.cap>=0;
+  if(mine){
+    const c=s.hx[t.cap],income=inc(s,t),gr=t.hexes.length-income,up=upk(s,t),net=income-up;
+    $('terr').innerHTML=`<div class="food"><svg viewBox="0 0 40 40"><use href="#hall" color="${pc[2]}"/></svg><b>${c.f}</b><span>food in this territory</span></div>
+      <div class="bal"><span>+${income} from ${t.hexes.length} hexes${gr?` (${gr} under graves or trees)`:''}</span><span>−${up} upkeep</span><span class="${net<0?'neg':''}">${net<0?'−':'+'}${Math.abs(net)} per turn</span></div>
+      ${c.f+net<0?'<p class="warn">Not enough food next turn: some units will starve.</p>':''}`;
+  }else $('terr').innerHTML=`<p class="mute">${me?'Tap one of your territories to see its food and shop.':online?(g?.status==='open'?'The game starts once every human seat is taken.':'Waiting for '+esc(seatName(s.cur))+' ('+pc[0]+') to play. You can look around the map meanwhile.'):'Waiting for '+pc[0]+'…'}</p>`;
+  const f=mine?s.hx[t.cap].f:-1;
+  $('shop').innerHTML=[1,2,3,4,'tower'].map(k=>{
+    const T=k==='tower'?{n:'Tower',c:TOWER}:TIERS[k];
+    const on=sel&&((sel.kind==='buy'&&sel.tier===k)||(sel.kind==='tower'&&k==='tower'));
+    return `<button class="buy${on?' on':''}" id="buy-${k}" data-k="${k}" ${f>=T.c?'':'disabled'}><svg viewBox="0 0 40 40"><use href="#${k==='tower'?'tower':'t'+k}"/></svg><span><b>${T.n}</b><small>${T.c} food · ${k==='tower'?'guards 2':'eats '+T.u}</small></span></button>`;
+  }).join('');
+  let hint='';
+  if(!me)hint='';
+  else if(note)hint=note;
+  else if(sel&&sel.kind==='unit')hint='Dots: move here. Solid rings: combine. Dotted rings: clear a grave or tree (ends its turn). Pulsing rings: conquer.';
+  else if(sel&&sel.kind==='buy')hint=`Place your ${TIERS[sel.tier].n}: on a dot, onto a unit to combine, on a grave or tree to clear it, or on a pulsing hex to conquer it.`;
+  else if(sel&&sel.kind==='tower')hint='Place the tower on an empty hex in this territory.';
+  else hint='Tap a bouncing unit to move it. Double-click a hex to send an idle unit there, or buy one if none is free.';
+  $('hint').textContent=hint;$('hint').className=note&&me?'note':'';
+  $('undo').disabled=!me||!undo.length;$('end').disabled=!me;$('nextt').disabled=!me;$('resign').disabled=!me;
+  const cnt=s.players.map((_,i)=>count(i)),tot=cnt.reduce((a,b)=>a+b,0)||1;
+  const sp=$('spread');
+  if(sp.children.length!==s.players.length)sp.innerHTML=s.players.map(()=>'<i></i>').join('');
+  [...sp.children].forEach((el,i)=>{
+    const pct=cnt[i]/tot*100,r=Math.round(pct);
+    el.style.width=pct.toFixed(2)+'%';el.style.background=PAL[i][1];
+    el.className=i===s.cur?'cur':'';el.style.display=cnt[i]?'':'none';
+    el.title=`${PAL[i][0]}: ${cnt[i]} hexes (${r}%)`;
+    el.innerHTML=pct>=14?`<b>${PAL[i][0]}</b><span>${r}%</span>`:pct>=5?`<b>${r}%</b>`:'';
+  });
+  sp.setAttribute('aria-label','Share of the island: '+s.players.map((p,i)=>`${PAL[i][0]} ${Math.round(cnt[i]/tot*100)}%`).join(', '));
+  $('players').innerHTML=s.players.map((p,i)=>`<li class="${i===s.cur?'cur':''} ${p.alive?'':'out'}"><i class="sw" style="background:${PAL[i][1]}"></i><span>${PAL[i][0]}</span><small>${online?esc(seatName(i)):p.ai?'AI':'Human'}</small><b>${p.alive?cnt[i]:'out'}</b></li>`).join('');
+  $('log').textContent=msg;
+}
+function render(){renderMap();renderPanel()}
+
+/* ---------- actions ---------- */
+function snap(){undo.push(JSON.stringify(S));if(undo.length>60)undo.shift()}
+function doAct(a){
+  snap();
+  if(!act(S,a)){undo.pop();return false}
+  save();
+  if(S.winner>=0){sel=null;render();showEnd()}
+  return true;
+}
+function click(k){
+  if(!human())return false;
+  note='';
+  if(k<0){if(sel){sel=null;render()}return false}
+  const tg=curTargets();
+  if(sel&&tg.has(k)){
+    const a=sel.kind==='unit'?{type:'move',from:sel.from,to:k}:{type:'buy',t:sel.t,tier:sel.kind==='tower'?'tower':sel.tier,to:k};
+    const ok=doAct(a);
+    if(ok&&S.winner<0){
+      const t=terrAt(S,k);if(t&&t.o===S.cur&&t.cap>=0)selT=t.cap;
+      if(sel.kind==='unit')sel=null;
+      else{const cost=sel.kind==='tower'?TOWER:TIERS[sel.tier].c;sel.t=selT;if(selT<0||S.hx[selT].f<cost)sel=null}
+    }
+    render();return ok;
+  }
+  const h=S.hx[k];
+  if(h.land&&h.o===S.cur){
+    const t=terrAt(S,k);selT=t.cap>=0?t.cap:k;
+    const was=sel&&sel.kind==='unit'&&sel.from===k;
+    sel=h.u&&!h.m&&!was?{kind:'unit',from:k}:null;
+  }else sel=null;
+  render();return false;
+}
+// Nearest idle unit that can reach hex k: weakest first ('take' needs strength >= need; otherwise Foragers only).
+function idleFor(k,need,mode){
+  const [kx,ky]=C(k);let best=-1,bs=1e18;
+  S.hx.forEach((h,i)=>{
+    if(h.o!==S.cur||!h.u||h.m||i===k)return;
+    if(mode==='take'?h.u<need:h.u!==1)return;
+    const kind=targets(S,i,h.u,terrAt(S,i)).get(k);
+    if(!kind||(mode==='take')!==(kind==='take')||(mode==='merge')!==(kind==='merge'))return;
+    const [x,y]=C(i),v=h.u*1e7+Math.hypot(x-kx,y-ky);if(v<bs){bs=v;best=i}
+  });
+  return best;
+}
+// Double-click: send an idle unit to that hex, or buy the right one if none is free.
+function quickBuy(k){
+  if(!human())return;
+  const h=S.hx[k];let a=null,why='';
+  if(!h.land)return;
+  if(h.o===S.cur){
+    const t=terrAt(S,k);
+    if(h.u&&h.u>=4)why="A Warlord can't grow any stronger.";
+    else if(!h.u&&(h.tw||h.cap))why="There's no room for a unit there.";
+    else{
+      const from=idleFor(k,1,h.u?'merge':'place');
+      if(from>=0)a={type:'move',from,to:k};
+      else if(!t||t.cap<0)why='No idle Forager nearby, and this hex has no hall to pay from.';
+      else if(S.hx[t.cap].f<TIERS[1].c)why=`No idle Forager nearby, and not enough food: a Forager costs ${TIERS[1].c}.`;
+      else a={type:'buy',t:t.cap,tier:1,to:k};
+    }
+  }else{
+    const need=prot(S,k)+1,from=need<=4?idleFor(k,need,'take'):-1;
+    if(from>=0)a={type:'move',from,to:k};
+    else if(need>4)why='Nothing can break that defence: it is guarded by a Warlord.';
+    else{
+      const T=TIERS[need],NN=N(S);
+      const touch=S.ts.filter(t=>t.o===S.cur&&t.cap>=0&&NN[k].some(j=>j>=0&&S.tid[j]===S.tid[t.cap]));
+      if(!touch.length)why='None of your territories borders that hex.';
+      else{
+        const ok=touch.filter(t=>S.hx[t.cap].f>=T.c).sort((x,y)=>(y.cap===selT)-(x.cap===selT)||S.hx[y.cap].f-S.hx[x.cap].f);
+        if(ok.length)a={type:'buy',t:ok[0].cap,tier:need,to:k};
+        else why=`Taking that hex needs a ${T.n} (${T.c} food). No bordering territory has enough.`;
+      }
+    }
+  }
+  if(a&&doAct(a)){
+    sel=null;note='';
+    if(S.winner<0){const t=terrAt(S,k);if(t&&t.o===S.cur&&t.cap>=0)selT=t.cap}
+  }else if(!a)note=why;
+  render();
+}
+let last={k:-2,t:0,acted:false};
+function tap(k){
+  const now=performance.now();
+  if(k>=0&&k===last.k&&now-last.t<400&&!last.acted){last={k:-2,t:0,acted:false};quickBuy(k);return}
+  const acted=click(k);last={k,t:now,acted};
+}
+function endTurn(){
+  if(!human())return;
+  if(online){sendTurn({type:'end'});return}
+  sel=null;undo=[];msg='';note='';act(S,{type:'end'});flow();
+}
+function flow(){
+  if(S.winner>=0){busy=false;render();save();showEnd();return}
+  const p=S.cur;
+  if(S.players[p].ai){
+    busy=true;
+    if(!watch&&!S.players.some(q=>!q.ai&&q.alive)){render();showFallen();return}
+    render();
+    setTimeout(()=>{
+      const b=count(S.cur),me=S.cur;aiTurn(S);const d=count(me)-b;
+      if(d>0)news.push(`${PAL[me][0]} took ${d} hex${d>1?'es':''}`);
+      if(S.winner<0)act(S,{type:'end'});save();flow();
+    },watch?160:420);
+    return;
+  }
+  busy=false;sel=null;undo=[];note='';selT=biggest(p);
+  if(S.died)news.push(`${S.died} of your unit${S.died>1?'s':''} starved`);
+  msg=news.join(' · ');news=[];
+  const hot=S.players.filter(q=>!q.ai).length>1;
+  save();render();
+  if(needFocus||hot){focus(selT);needFocus=false}
+  if(hot)showPass();else maybeOffer();
+}
+// Jump to the next of your territories that still has idle units or food for a Forager.
+function unused(t){
+  if(t.o!==S.cur)return false;
+  if(t.hexes.some(k=>S.hx[k].u&&!S.hx[k].m))return true;
+  return t.cap>=0&&S.hx[t.cap].f>=TIERS[1].c;
+}
+function nextTerr(dir){
+  if(!human())return;
+  const list=S.ts.map((t,i)=>[t,i]).filter(([t])=>unused(t));
+  if(!list.length){sel=null;note='Nothing left to do: no idle units or food to spend. Press E to end your turn.';render();return}
+  const pos=selT>=0&&S.hx[selT].o===S.cur?S.tid[selT]:-1;
+  const pick=dir>0?(list.find(([,i])=>i>pos)||list[0]):([...list].reverse().find(([,i])=>i<pos)||list[list.length-1]);
+  const t=pick[0];
+  selT=t.cap>=0?t.cap:(t.hexes.find(k=>S.hx[k].u)??t.hexes[0]);
+  sel=null;note='';render();focus(selT);
+}
+
+/* ---------- overlays ---------- */
+function open(html,wide){card.className='card'+(wide?' wide':'');card.innerHTML=html;ov.hidden=false}
+function close(){ov.hidden=true}
+function showPass(){
+  const n=PAL[S.cur][0];
+  open(`<h2><i class="sw" style="background:${PAL[S.cur][1]}"></i>${n}'s turn</h2><p>Pass the device to ${n}. ${msg?msg+'.':''}</p><div class="row"><button id="go" class="pri">Start turn</button></div>`);
+  $('go').onclick=()=>{close();maybeOffer()};$('go').focus();
+}
+function maybeOffer(){
+  const p=S.cur;if(!offerable(S,p))return;
+  const pct=Math.round(share(S,p)*100);
+  const names=S.players.map((q,i)=>q.alive&&i!==p?PAL[i][0]:null).filter(Boolean);
+  const who=names.join(', ').replace(/, ([^,]*)$/,' and $1'),many=names.length>1;
+  open(`<h2>Terms of surrender</h2><p>You hold ${pct}% of the island. ${who} offer${many?'':'s'} to lay down ${many?'their':'its'} arms. Accept and the island is yours.</p><div class="row"><button id="no" class="ghost">Keep fighting</button><button id="go" class="pri">Accept surrender</button></div>`);
+  $('no').onclick=()=>{S.offerAt=(Math.floor(pct/10)+1)/10;save();close()};
+  $('go').onclick=()=>{
+    if(online){close();sendTurn({type:'accept'});return}
+    if(act(S,{type:'accept'})){undo=[];sel=null;save();render();showEnd()}else close();
+  };
+  $('go').focus();
+}
+function showResign(){
+  if(!human())return;
+  const n=PAL[S.cur][0];
+  open(`<h2>Surrender?</h2><p>${n} gives up this game. Your land stays on the map for the other realms to take. This can't be undone.</p><div class="row"><button id="no" class="ghost">Keep playing</button><button id="go" class="pri">Surrender</button></div>`);
+  $('no').onclick=close;
+  $('go').onclick=()=>{
+    close();
+    if(online){sendTurn({type:'resign'});return}
+    sel=null;undo=[];note='';msg='';act(S,{type:'resign'});save();flow();
+  };
+}
+function showEnd(){
+  const w=S.winner,n=PAL[w][0],hw=!S.players[w].ai;
+  const why=S.how==='surrender'?`The last rival realms surrendered to ${n} on turn ${S.turn}.`
+    :S.how==='resign'?`Every other realm surrendered or fell, leaving the island to ${n} on turn ${S.turn}.`
+    :hw?'Victory in '+S.turn+' turns. Every realm answers to '+n+'.':n+' (AI) conquered the last rival realm on turn '+S.turn+'.';
+  open(`<h2><i class="sw" style="background:${PAL[w][1]}"></i>${n} holds the island</h2><p>${why}</p><div class="row"><button id="go" class="pri">New game</button></div>`);
+  $('go').onclick=()=>showSetup(false);
+}
+function showFallen(){
+  const quit=S.players.some(q=>!q.ai&&q.resigned);
+  open(`<h2>${quit?'You surrendered':'Your realm has fallen'}</h2><p>No human realm is left in the game. Start again, or watch the AI realms fight it out.</p><div class="row"><button id="wt" class="ghost">Keep watching</button><button id="go" class="pri">New game</button></div>`);
+  $('wt').onclick=()=>{watch=true;close();flow()};$('go').onclick=()=>showSetup(false);
+}
+function showSetup(cancel){
+  open(`<h2>New island</h2>
+  <div class="frm"><label for="np">Realms</label><select id="np">${[2,3,4,5,6].map(n=>`<option ${n===cfg.n?'selected':''}>${n}</option>`).join('')}</select>
+  <label for="msz">Island</label><select id="msz">${Object.entries(SIZES).map(([v,z])=>`<option value="${v}" ${v===cfg.size?'selected':''}>${z[2]}</option>`).join('')}</select></div>
+  <ul id="prow"></ul>
+  <div class="frm"><label for="seed">Map seed</label><input id="seed" inputmode="numeric" value="${Math.floor(Math.random()*1e6)}"></div>
+  <p>Several human realms play pass-and-play on this device.</p>
+  <div class="row">${cancel?'<button id="cx" class="ghost">Cancel</button>':''}<button id="go" class="pri">Start game</button></div>`);
+  const rows=()=>{$('prow').innerHTML=Array.from({length:cfg.n},(_,i)=>`<li><i class="sw" style="background:${PAL[i][1]}"></i><label for="pt${i}">${PAL[i][0]}</label><select id="pt${i}" data-i="${i}"><option value="h" ${cfg.ai[i]?'':'selected'}>Human</option><option value="a" ${cfg.ai[i]?'selected':''}>AI</option></select></li>`).join('')};
+  rows();
+  $('np').onchange=e=>{cfg.n=+e.target.value;rows()};
+  $('msz').onchange=e=>{cfg.size=e.target.value};
+  $('prow').onchange=e=>{const i=+e.target.dataset.i;cfg.ai[i]=e.target.value==='a'};
+  if(cancel)$('cx').onclick=close;
+  $('go').onclick=()=>{
+    const seed=parseInt($('seed').value,10)||Math.floor(Math.random()*1e6);
+    leaveOnline(false);
+    S=newGame({size:cfg.size,seed,players:Array.from({length:cfg.n},(_,i)=>({ai:cfg.ai[i]}))});
+    watch=!S.players.some(p=>!p.ai);news=[];msg='';cam=null;needFocus=true;close();flow();
+  };
+}
+
+/* ---------- input: pan, pinch, tap ---------- */
+const ptrs=new Map();let drag=null,pinch=null;
+mapEl.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  try{mapEl.setPointerCapture(e.pointerId)}catch(_){}
+  if(ptrs.size===1){const g=e.target.closest('[data-i]');drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:false,k:g?+g.dataset.i:-1}}
+  else if(ptrs.size===2){
+    const [a,b]=[...ptrs.values()],r=wrap.getBoundingClientRect();
+    if(drag)drag.moved=true;
+    pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:cam.z,mx:VB[0]+((a.x+b.x)/2-r.left)/cam.z,my:VB[1]+((a.y+b.y)/2-r.top)/cam.z};
+  }
+});
+mapEl.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size>=2&&pinch){
+    const [a,b]=[...ptrs.values()],r=wrap.getBoundingClientRect(),[W,H]=vsize(),[lo,hi]=zlim();
+    cam.z=Math.min(hi,Math.max(lo,pinch.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d));
+    const px=(a.x+b.x)/2-r.left,py=(a.y+b.y)/2-r.top;
+    cam.x=pinch.mx-(px-W/2)/cam.z;cam.y=pinch.my-(py-H/2)/cam.z;applyCam();
+  }else if(drag){
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.moved&&Math.hypot(dx,dy)>7){drag.moved=true;mapEl.classList.add('drag')}
+    if(drag.moved){cam.x=drag.cx-dx/cam.z;cam.y=drag.cy-dy/cam.z;applyCam()}
+  }
+});
+function ptrEnd(e){
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.delete(e.pointerId);
+  if(ptrs.size===0){
+    mapEl.classList.remove('drag');
+    if(drag&&!drag.moved&&e.type==='pointerup')tap(drag.k);
+    drag=null;pinch=null;
+  }else if(ptrs.size===1){const [p]=[...ptrs.values()];pinch=null;drag={x:p.x,y:p.y,cx:cam.x,cy:cam.y,moved:true,k:-1}}
+}
+mapEl.addEventListener('pointerup',ptrEnd);mapEl.addEventListener('pointercancel',ptrEnd);
+mapEl.addEventListener('wheel',e=>{e.preventDefault();const r=wrap.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+function miniGo(e){if(!mm)return;const r=mini.getBoundingClientRect();cam.x=BB.x+(e.clientX-r.left)/mm.sc;cam.y=BB.y+(e.clientY-r.top)/mm.sc;applyCam()}
+mini.addEventListener('pointerdown',e=>{try{mini.setPointerCapture(e.pointerId)}catch(_){}miniGo(e)});
+mini.addEventListener('pointermove',e=>{if(e.buttons)miniGo(e)});
+$('zin').onclick=()=>zoomAt(1.35);$('zout').onclick=()=>zoomAt(1/1.35);$('zfit').onclick=()=>{cam.z=0;applyCam()};
+const ro=new ResizeObserver(()=>{if(BB){buildMini();applyCam()}});ro.observe(wrap);
+
+$('shop').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b||b.disabled||!human())return;
+  const t=terrAt(S,selT);if(!t||t.cap<0)return;
+  const k=b.dataset.k;note='';
+  const same=sel&&((k==='tower'&&sel.kind==='tower')||(sel.kind==='buy'&&String(sel.tier)===k));
+  sel=same?null:k==='tower'?{kind:'tower',t:t.cap}:{kind:'buy',t:t.cap,tier:+k};
+  render();
+});
+$('end').onclick=endTurn;
+$('undo').onclick=()=>{if(!human()||!undo.length)return;S=JSON.parse(undo.pop());sel=null;note='';save();render()};
+$('newg').onclick=()=>showSetup(true);
+$('resign').onclick=showResign;
+$('nextt').onclick=()=>nextTerr(1);
+document.addEventListener('keydown',e=>{
+  if(!ov.hidden||/INPUT|SELECT/.test(e.target.tagName))return;
+  if(e.key==='Tab'){e.preventDefault();nextTerr(e.shiftKey?-1:1)}
+  else if(e.key==='Escape'){sel=null;note='';render()}
+  else if(e.key==='e'||e.key==='E')endTurn();
+  else if(e.key==='+'||e.key==='=')zoomAt(1.35);
+  else if(e.key==='-')zoomAt(1/1.35);
+  else if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();$('undo').click()}
+  else if((e.key==='r'||e.key==='R')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();$('undo').click()}
+});
+
+/* ================= ONLINE (turn-based, through Firebase; see js/net.js) =================
+   Each browser signs in anonymously. Games are joined with invite links, and every player has
+   a private seat link that moves their seat to any device. A turn only saves if nobody moved first. */
+const ON={net:null,me:null,games:new Map(),base:new Map(),extra:new Map(),extraUnsub:new Map(),unsub:null,err:'',ready:false,swReg:null,first:true};
+let online=null,lobbyOpen=false,toastT=0;
+const cfgO={n:2,size:'m',ai:[false,false,true,true,true,true]};
+const FB=self.HEXHOLD_FIREBASE||{};
+const configured=!!(FB.apiKey&&!/^PASTE/.test(FB.apiKey)&&FB.projectId);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const seatLabel=st=>!st?'':st.ai?'AI':!st.uid?'Open seat':st.uid===ON.me?'You':(st.name||'Player');
+function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},4200)}
+function myName(){try{return localStorage.getItem('hexhold-name')||''}catch(e){return ''}}
+function setName(n){try{localStorage.setItem('hexhold-name',n)}catch(e){}}
+function rndKey(){const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(b=>b.toString(16).padStart(2,'0')).join('')}
+function appUrl(q){const u=new URL(location.href);u.search=q||'';u.hash='';return u.toString()}
+async function shareLink(url,title,text){
+  try{if(navigator.share&&matchMedia('(pointer:coarse)').matches){await navigator.share({title,text,url});return}}catch(e){if(e?.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Link copied. '+text)}
+  catch(e){open(`<h2>${esc(title)}</h2><p>${esc(text)}</p><input id="lnk" readonly value="${esc(url)}"><div class="row" style="margin-top:12px"><button id="no" class="pri">Done</button></div>`);$('lnk').select();$('no').onclick=close}
+}
+
+function pack(s){
+  let h='';const f={};
+  s.hx.forEach((x,i)=>{h+=String.fromCharCode(48+(x.land?x.o+1:0))+x.u+(x.m?1:0)+(x.tw?1:0)+(x.cap?1:0)+(x.g||0)+(x.tr||0);if(x.cap)f[i]=x.f});
+  return JSON.stringify({w:s.w,h:s.h,hx:h,f,players:s.players.map(p=>({ai:!!p.ai,alive:!!p.alive,resigned:!!p.resigned})),cur:s.cur,turn:s.turn,winner:s.winner,seed:s.seed,rs:s.rs,offerAt:s.offerAt??null,how:s.how||null,died:s.died||0});
+}
+function unpack(str){
+  const o=JSON.parse(str);
+  const s={w:o.w,h:o.h,hx:[],players:o.players,cur:o.cur,turn:o.turn,winner:o.winner,seed:o.seed,rs:o.rs,died:o.died||0};
+  if(o.offerAt!=null)s.offerAt=o.offerAt;if(o.how)s.how=o.how;
+  for(let i=0;i<o.w*o.h;i++){const c=o.hx.slice(i*7,i*7+7),ow=c.charCodeAt(0)-48;
+    s.hx.push({land:ow>0,o:ow-1,u:+c[1],m:c[2]==='1',tw:c[3]==='1',cap:c[4]==='1',f:+(o.f[i]||0),g:+c[5],tr:+c[6]})}
+  fix(s);return s;
+}
+function yourTurnGames(){return [...ON.games].filter(([,g])=>g.status==='active'&&g.curUid&&g.curUid===ON.me)}
+function renderBadge(){
+  const n=ON.me?yourTurnGames().length:0,b=$('badge');
+  b.hidden=!n;b.textContent=n;document.title=n?`(${n}) Hexhold`:'Hexhold';
+  $('onl').title=n?`${n} game${n>1?'s':''} waiting for your turn`:'Play with others online';
+}
+
+async function initOnline(){
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').then(r=>{ON.swReg=r}).catch(()=>{});
+  if(!configured){ON.err='Online play isn’t set up on this site yet. Its owner needs to add the Firebase settings (see SETUP.md).';refreshLobby();return}
+  try{ON.net=await import('./js/net.js');ON.me=await ON.net.init(FB)}
+  catch(e){console.error(e);ON.err='Couldn’t connect to online play. Check your connection and reload the page.';refreshLobby();return}
+  const timer=setTimeout(()=>{if(!ON.ready){ON.err='Online games can’t be reached yet. Check your connection.';refreshLobby()}},10000);
+  ON.net.watchGames(map=>{clearTimeout(timer);ON.err='';ON.base=map;ON.ready=true;mergeGames()},
+    e=>{console.error(e);clearTimeout(timer);ON.err='Online games are unavailable right now.';refreshLobby()});
+  if(FB.vapidKey&&'Notification' in window&&Notification.permission==='granted')navigator.serviceWorker?.ready.then(r=>ON.net.enablePush(FB.vapidKey,r)).catch(()=>{});
+  handleLink();
+}
+function watchExtra(id){
+  if(ON.extraUnsub.has(id)||!ON.net)return;
+  ON.extraUnsub.set(id,ON.net.watchGame(id,g=>{
+    if(g)ON.extra.set(id,g);else ON.extra.delete(id);
+    mergeGames();
+    if(!g&&online?.id===id){toast('That online game was deleted.');leaveOnline(true)}
+  },()=>{}));
+}
+function mergeGames(){
+  const prev=ON.games;
+  ON.games=new Map([...ON.extra,...ON.base]);
+  if(!ON.first)for(const [id,g] of ON.games){const p=prev.get(id);if(g.status==='active'&&g.curUid===ON.me&&!(p&&p.status==='active'&&p.curUid===ON.me))turnAlert(id,g)}
+  if(ON.ready)ON.first=false;
+  renderBadge();refreshLobby();
+  if(online){
+    const g=ON.games.get(online.id),p=prev.get(online.id);
+    if(g&&(!p||p.status!==g.status||p.curUid!==g.curUid||JSON.stringify(p.seats)!==JSON.stringify(g.seats))){if(online.mv>=0)busy=false;render()}
+  }
+}
+function turnAlert(id,g){
+  if(!document.hidden||!('Notification' in window)||Notification.permission!=='granted'||!ON.swReg)return;
+  ON.swReg.showNotification('Your turn in Hexhold',{body:`${g.name||'Untitled island'} · turn ${g.turn}`,tag:'turn-'+id,icon:'icons/icon-192.png',data:{url:appUrl('?g='+id)}}).catch(()=>{});
+}
+// Links: ?g=<game> is an invite (or opens your game); ?g=<game>&s=<seat>&k=<key> moves your seat here.
+async function handleLink(){
+  const q=new URLSearchParams(location.search),id=q.get('g');if(!id)return;
+  const s=q.get('s'),k=q.get('k');
+  history.replaceState(null,'',appUrl('?g='+encodeURIComponent(id)));
+  watchExtra(id);
+  let g=await ON.net.getGame(id).catch(()=>null);
+  if(!g){toast('That game no longer exists.');return}
+  if(s!=null&&k){
+    const i=+s;
+    if(g.seats?.[i]?.uid!==ON.me){
+      try{await ON.net.claimSeat(id,i,k);toast('Welcome back. This device now plays your seat.');g=await ON.net.getGame(id)}
+      catch(e){console.error(e);toast('That seat link doesn’t work. Ask the game’s players for an invite link instead.')}
+    }
+  }
+  if((g.uids||[]).includes(ON.me)||g.status!=='open')openGame(id);else showJoin(id,g);
+}
+
+/* ---------- lobby ---------- */
+function alertsLabel(){return 'Notification' in window&&Notification.permission==='granted'?'Turn alerts: on':'Turn alerts: off'}
+function showLobby(){
+  lobbyOpen=true;
+  open(`<h2>Online games</h2>
+  <p>Take turns with friends, each on their own device. Start a game, send the invite link, and Hexhold waits for whoever's turn it is.</p>
+  <div class="frm"><label for="my-name">Your name</label><input id="my-name" maxlength="24" placeholder="Shown to other players" value="${esc(myName())}"></div>
+  <div class="row"><button id="alerts" class="ghost">${alertsLabel()}</button></div>
+  <div id="lb-lists"></div>
+  <h3>Start an online game</h3>
+  <div class="frm"><label for="og-name">Game name</label><input id="og-name" maxlength="40" placeholder="Saturday island">
+  <label for="og-np">Realms</label><select id="og-np">${[2,3,4,5,6].map(n=>`<option ${n===cfgO.n?'selected':''}>${n}</option>`).join('')}</select>
+  <label for="og-sz">Island</label><select id="og-sz">${Object.entries(SIZES).map(([v,z])=>`<option value="${v}" ${v===cfgO.size?'selected':''}>${z[2]}</option>`).join('')}</select></div>
+  <ul id="og-seats" class="glist"></ul>
+  <p>Open seats go to whoever opens your invite link first. Turn 1 begins when every open seat is taken.</p>
+  <div class="row"><button id="lb-close" class="ghost">Close</button>${online?'<button id="lb-local" class="ghost">Play on this device</button>':''}<button id="og-go" class="pri">Create game</button></div>`,true);
+  const seats=()=>{$('og-seats').innerHTML=Array.from({length:cfgO.n},(_,i)=>`<li><i class="sw" style="background:${PAL[i][1]}"></i><span class="gn"><b>${PAL[i][0]}</b></span>${i===0?'<small>You</small>':`<select id="og-s${i}" data-i="${i}" style="width:150px"><option value="h" ${cfgO.ai[i]?'':'selected'}>Open seat</option><option value="a" ${cfgO.ai[i]?'selected':''}>AI</option></select>`}</li>`).join('')};
+  seats();
+  $('my-name').onchange=e=>setName(e.target.value.trim().slice(0,24));
+  $('alerts').onclick=toggleAlerts;
+  $('og-np').onchange=e=>{cfgO.n=+e.target.value;seats()};
+  $('og-sz').onchange=e=>{cfgO.size=e.target.value};
+  $('og-seats').onchange=e=>{const i=+e.target.dataset.i;if(i)cfgO.ai[i]=e.target.value==='a'};
+  $('og-go').onclick=createGame;
+  $('lb-close').onclick=closeLobby;
+  if(online)$('lb-local').onclick=()=>leaveOnline(true);
+  refreshLobby();
+}
+function closeLobby(){lobbyOpen=false;close()}
+function refreshLobby(){
+  if(!lobbyOpen||ov.hidden)return;
+  const box=$('lb-lists');if(!box)return;
+  const go=$('og-go');
+  if(!ON.net||!ON.me||!ON.ready){box.innerHTML=`<p class="empty">${esc(ON.err||'Connecting to online games…')}</p>`;if(go)go.disabled=true;return}
+  if(go)go.disabled=false;
+  const all=[...ON.games].map(([id,g])=>({id,g})).sort((a,b)=>(b.g.updated||0)-(a.g.updated||0));
+  const mine=x=>(x.g.uids||[]).includes(ON.me);
+  const yt=all.filter(x=>x.g.status==='active'&&x.g.curUid===ON.me);
+  const wt=all.filter(x=>mine(x)&&x.g.status==='active'&&x.g.curUid!==ON.me);
+  const op=all.filter(x=>x.g.status==='open');
+  const fin=all.filter(x=>mine(x)&&x.g.status==='over').slice(0,6);
+  const dots=g=>`<span class="seats">${(g.seats||[]).map((st,i)=>`<i class="${!st.ai&&!st.uid?'open':''}" style="background:${PAL[i][1]}" title="${PAL[i][0]}: ${esc(seatLabel(st))}"></i>`).join('')}</span>`;
+  const size=g=>SIZES[g.size]?.[2]||'';
+  const item=(x,info,btns)=>`<li><span class="gn"><b>${esc(x.g.name||'Untitled island')}</b><small>${esc(info)}</small>${dots(x.g)}</span>${btns}</li>`;
+  const del=x=>x.g.host===ON.me?`<button class="ghost" data-act="del" data-id="${esc(x.id)}">Delete</button>`:'';
+  const sec=(t,arr,f,empty)=>`<h3>${t}</h3>${arr.length?`<ul class="glist">${arr.map(f).join('')}</ul>`:`<p class="empty">${empty}</p>`}`;
+  box.innerHTML=
+    sec(`Your turn${yt.length?' ('+yt.length+')':''}`,yt,x=>item(x,`${size(x.g)} · turn ${x.g.turn} · you play ${PAL[x.g.seats.findIndex(st=>st.uid===ON.me)]?.[0]||''}`,`<button class="pri" data-act="play" data-id="${esc(x.id)}">Play</button>`),'No games are waiting for you.')+
+    sec('Waiting for others',wt,x=>item(x,`${size(x.g)} · turn ${x.g.turn} · ${PAL[x.g.cur]?.[0]||''} (${seatLabel(x.g.seats?.[x.g.cur])}) to play`,`<button class="ghost" data-act="play" data-id="${esc(x.id)}">View</button>`),'None right now.')+
+    sec('Open games',op,x=>{const tot=x.g.seats.filter(st=>!st.ai).length,got=x.g.seats.filter(st=>!st.ai&&st.uid).length;
+      return item(x,`${size(x.g)} · ${got} of ${tot} players joined`,mine(x)?`<button class="ghost" data-act="invite" data-id="${esc(x.id)}">Invite</button>${del(x)}`:`<button class="pri" data-act="join" data-id="${esc(x.id)}">Join</button>`)},'No open games. Start one below and send friends the invite link.')+
+    (fin.length?sec('Finished',fin,x=>item(x,`${x.g.winner>=0?PAL[x.g.winner][0]+' won':'Ended'} on turn ${x.g.turn}`,`<button class="ghost" data-act="play" data-id="${esc(x.id)}">View</button>${del(x)}`),''):'');
+}
+card.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b||!lobbyOpen)return;
+  const id=b.dataset.id,a=b.dataset.act;
+  if(a==='play')openGame(id);else if(a==='join')joinGame(id);else if(a==='del')deleteGame(id,b);else if(a==='invite')invite(id);
+});
+async function toggleAlerts(){
+  if(!('Notification' in window)){toast('This browser can’t show alerts. On iPhone, add Hexhold to your home screen first, then try again from there.');return}
+  const p=await Notification.requestPermission();
+  if($('alerts'))$('alerts').textContent=alertsLabel();
+  if(p!=='granted'){toast('Alerts are blocked for this site. Allow them in your browser’s site settings.');return}
+  if(FB.vapidKey&&ON.net&&'serviceWorker' in navigator){
+    try{const r=await ON.net.enablePush(FB.vapidKey,await navigator.serviceWorker.ready);toast(r==='on'?'Turn alerts are on. You’ll get them even when Hexhold is closed.':'Turn alerts are on while Hexhold is open in a tab.')}
+    catch(e){console.error(e);toast('Turn alerts are on while Hexhold is open in a tab.')}
+  }else toast('Turn alerts are on while Hexhold is open in a tab.');
+}
+function needName(then){
+  const n=myName();if(n){then(n);return}
+  open(`<h2>What should others call you?</h2><p>Other players see this name next to your realm.</p><input id="nm" maxlength="24" placeholder="Your name"><div class="row" style="margin-top:12px"><button id="no" class="ghost">Cancel</button><button id="go" class="pri">Continue</button></div>`);
+  $('nm').focus();
+  const go=()=>{const v=$('nm').value.trim().slice(0,24);if(!v){$('nm').focus();return}setName(v);close();then(v)};
+  $('go').onclick=go;$('nm').onkeydown=e=>{if(e.key==='Enter')go()};$('no').onclick=close;
+}
+function createGame(){
+  if(!ON.net||!ON.me)return;
+  const nmIn=$('my-name');if(nmIn&&nmIn.value.trim())setName(nmIn.value.trim().slice(0,24));
+  const gname=($('og-name')?.value.trim()||'Untitled island').slice(0,40);
+  needName(async me=>{
+    const seats=Array.from({length:cfgO.n},(_,i)=>({uid:i===0?ON.me:null,name:i===0?me:'',ai:i===0?false:!!cfgO.ai[i]}));
+    const st=newGame({size:cfgO.size,seed:Math.floor(Math.random()*1e9),players:seats.map(x=>({ai:x.ai}))});
+    const openSeat=seats.some(x=>!x.ai&&!x.uid),now=Date.now();
+    try{
+      const id=await ON.net.createGame({name:gname,size:cfgO.size,n:cfgO.n,seats,uids:[ON.me],host:ON.me,status:openSeat?'open':'active',cur:0,curUid:ON.me,turn:1,mv:0,winner:-1,created:now,updated:now},pack(st),rndKey());
+      openGame(id);
+      if(openSeat)showInvite(id,gname);else toast('Game created. Your turn!');
+    }catch(e){console.error(e);toast('Couldn’t create the game. Try again.')}
+  });
+}
+function showInvite(id,gname){
+  open(`<h2>Invite your friends</h2><p>Send this link to the people you want to play with. Each person who opens it takes an open seat in ${esc(gname)}.</p><input id="lnk" readonly value="${esc(appUrl('?g='+id))}"><div class="row" style="margin-top:12px"><button id="no" class="ghost">Later</button><button id="go" class="pri">Share invite link</button></div>`);
+  $('no').onclick=close;$('go').onclick=()=>{close();invite(id)};
+}
+function invite(id){const g=ON.games.get(id);shareLink(appUrl('?g='+id),'Join my Hexhold game',`Join “${g?.name||'my game'}” on Hexhold.`)}
+async function seatLink(){
+  const g=online&&ON.games.get(online.id);if(!g)return;
+  const i=(g.seats||[]).findIndex(x=>x.uid===ON.me);if(i<0)return;
+  try{const k=await ON.net.seatKey(online.id,i);if(!k)throw 0;
+    shareLink(appUrl(`?g=${online.id}&s=${i}&k=${k}`),'Your Hexhold seat link','Open it on any device to play your seat there. Keep it to yourself.')}
+  catch(e){toast('Couldn’t get your seat link. Try again.')}
+}
+function showJoin(id,g){
+  const tot=g.seats.filter(x=>!x.ai).length,got=g.seats.filter(x=>!x.ai&&x.uid).length;
+  open(`<h2>Join ${esc(g.name||'this game')}?</h2><p>${got} of ${tot} players have joined. ${esc(SIZES[g.size]?.[2]||'')} island, ${g.seats.length} realms.</p><div class="frm"><label for="jn">Your name</label><input id="jn" maxlength="24" value="${esc(myName())}" placeholder="Shown to other players"></div><div class="row"><button id="no" class="ghost">Just look</button><button id="go" class="pri">Join game</button></div>`);
+  $('jn').focus();
+  $('no').onclick=()=>{close();openGame(id)};
+  $('go').onclick=()=>{const v=$('jn').value.trim().slice(0,24);if(!v){$('jn').focus();return}setName(v);close();joinGame(id)};
+}
+function joinGame(id){
+  needName(async me=>{
+    try{
+      const r=await ON.net.joinGame(id,me,rndKey());
+      toast(r.already?'You’re already in this game.':r.full?'You joined. The game has begun!':'You joined. Waiting for the other seats to fill.');
+      openGame(id);
+    }catch(e){console.error(e);toast(e?.message==='full'?'That game is full.':e?.message==='closed'?'That game has already started.':e?.message==='gone'?'That game no longer exists.':'Couldn’t join that game. Try again.')}
+  });
+}
+async function deleteGame(id,btn){
+  if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='Sure?';return}
+  try{await ON.net.deleteGame(id);toast('Game deleted.')}catch(e){toast('Couldn’t delete that game.')}
+}
+
+/* ---------- playing an online game ---------- */
+function openGame(id){
+  closeLobby();
+  if(ON.unsub){ON.unsub();ON.unsub=null}
+  watchExtra(id);
+  history.replaceState(null,'',appUrl('?g='+encodeURIComponent(id)));
+  online={id,mv:-1,start:0};busy=true;sel=null;undo=[];note='';msg='Loading the game…';
+  if(S)render();
+  const timer=setTimeout(()=>{if(online?.id===id&&online.mv<0)toast('This game can’t be reached yet. Check your connection.')},10000);
+  ON.unsub=ON.net.watchState(id,(d,meta)=>{
+    if(online?.id!==id)return;
+    if(!d){if(!meta.fromCache){clearTimeout(timer);toast('That game no longer exists.');leaveOnline(true)}return}
+    if(!meta.fromCache)clearTimeout(timer);
+    if(d.mv<=online.mv)return;
+    loadRemote(d);
+  },()=>{clearTimeout(timer);toast('Lost the connection to this game.')});
+}
+function loadRemote(d){
+  const g=ON.games.get(online.id),wasMine=human();
+  online.mv=d.mv;
+  let st=unpack(d.s);
+  if(g?.status==='active'&&g.curUid===ON.me){
+    try{const dr=JSON.parse(localStorage.getItem('hexhold-draft-'+online.id)||'null');if(dr&&dr.mv===d.mv)st=unpack(dr.s)}catch(e){}
+  }
+  S=st;busy=false;undo=[];sel=null;note='';msg=d.news||'';
+  const seat=(g?.seats||[]).findIndex(x=>x.uid===ON.me);
+  online.start=seat>=0?count(seat):0;
+  cam=null;selT=seat>=0?biggest(seat):-1;
+  render();
+  if(selT>=0)focus(selT);
+  if(S.winner>=0){showEnd();return}
+  if(human()){if(!wasMine&&online.mv>0)toast('Your turn in '+(g?.name||'this game')+'.');maybeOffer()}
+}
+// End the turn (or resign / accept surrender), let AI realms move, then send the new state.
+async function sendTurn(a){
+  if(!human()||!online)return;
+  const id=online.id,pre=JSON.stringify(S),me=S.cur,news=[],mvOld=online.mv;
+  const gained=count(me)-online.start;
+  if(a.type==='end'&&gained>0)news.push(`${PAL[me][0]} took ${gained} hex${gained>1?'es':''}`);
+  if(!act(S,a)){toast('That move isn’t allowed.');return}
+  while(S.winner<0&&S.players[S.cur].ai){
+    const p=S.cur,b=count(p);aiTurn(S);const d=count(p)-b;
+    if(d>0)news.push(`${PAL[p][0]} took ${d} hex${d>1?'es':''}`);
+    if(S.winner<0)act(S,{type:'end'});
+  }
+  busy=true;sel=null;note='';render();
+  online.mv=mvOld+1;
+  try{
+    const r=await ON.net.sendTurn(id,mvOld,pack(S),news.join(' · '),{cur:S.cur,turn:S.turn,winner:S.winner});
+    try{localStorage.removeItem('hexhold-draft-'+id)}catch(e){}
+    busy=false;undo=[];msg=news.join(' · ');render();
+    if(S.winner>=0){showEnd();return}
+    const more=yourTurnGames().filter(([gid])=>gid!==id);
+    if(more.length)showNextGame(more);
+    else toast(a.type==='resign'?'You surrendered.':`Turn sent. ${PAL[S.cur][0]} (${seatLabel(r.next)}) is up next.`);
+  }catch(e){
+    console.error(e);
+    if(e?.message==='stale'){busy=false;toast('This game moved on elsewhere. Reloading it.');openGame(id);return}
+    S=JSON.parse(pre);online.mv=mvOld;busy=false;render();
+    toast('Couldn’t send your turn. Check your connection and press End turn again.');
+  }
+}
+function showNextGame(more){
+  const [gid,g]=more[0];
+  open(`<h2>Turn sent</h2><p>${more.length} more game${more.length>1?'s are':' is'} waiting for your turn, starting with ${esc(g.name||'Untitled island')}.</p><div class="row"><button id="no" class="ghost">Stay here</button><button id="go" class="pri">Next game</button></div>`);
+  $('no').onclick=close;$('go').onclick=()=>{close();openGame(gid)};$('go').focus();
+}
+function leaveOnline(loadLocal){
+  if(ON.unsub){ON.unsub();ON.unsub=null}
+  const was=!!online;online=null;busy=false;closeLobby();
+  try{history.replaceState(null,'',appUrl(''))}catch(e){}
+  if(!loadLocal||!was)return;
+  let st=null;try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(st&&st.hx&&st.players&&st.winner<0){S=st;S.hx.forEach(h=>{h.g=h.g||0;h.tr=h.tr||0});if(S.rs==null)S.rs=S.seed|0;fix(S)}
+  else S=newGame({size:'l',seed:Math.floor(Math.random()*1e6),players:[{ai:false},{ai:true},{ai:true},{ai:true}]});
+  watch=!S.players.some(p=>!p.ai);cam=null;needFocus=true;msg='';flow();
+}
+$('onl').onclick=showLobby;
+
+function start(data){
+  let st=data&&data.S;
+  if(!st)try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(st&&st.hx&&st.players&&st.winner<0){S=st;S.hx.forEach(h=>{h.g=h.g||0;h.tr=h.tr||0});if(S.rs==null)S.rs=S.seed|0;fix(S)}
+  else S=newGame({size:'l',seed:Math.floor(Math.random()*1e6),players:[{ai:false},{ai:true},{ai:true},{ai:true}]});
+  watch=!S.players.some(p=>!p.ai);needFocus=true;
+  flow();
+}
+
+start({});
+initOnline();
+
+/* expose engine for testing / future multiplayer */
+window.Hexhold={newGame,act,aiTurn,fix,targets,offerable,share,maybeOffer,pack,unpack,get state(){return S},get _on(){return ON}};
+}
+</script>
+</body>
+</html>
