@@ -1,5 +1,5 @@
 // Optional: sends a "your turn" alert to a player's devices when a game passes to them,
-// even when Hexhold is closed. Needs the Firebase Blaze plan (SETUP.md, step 7).
+// even when Tumult is closed. Needs the Firebase Blaze plan (SETUP.md, step 7).
 const { onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
@@ -17,7 +17,7 @@ exports.turnAlert = onDocumentUpdated('games/{id}', async ev => {
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     data: {
-      title: 'Your turn in Hexhold',
+      title: 'Your turn in Tumult',
       body: `${after.name || 'Untitled island'} · turn ${after.turn}`,
       tag: 'turn-' + ev.params.id,
       url: '?g=' + ev.params.id

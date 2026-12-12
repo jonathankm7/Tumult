@@ -1,5 +1,5 @@
-// Hexhold service worker: lets the game open offline, shows "your turn" alerts, and opens the right game when one is tapped.
-const CACHE = 'hexhold-v1';
+// Tumult service worker: lets the game open offline, shows "your turn" alerts, and opens the right game when one is tapped.
+const CACHE = 'tumult-v2';
 const SHELL = ['./', 'index.html', 'js/firebase-config.js', 'js/net.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -31,12 +31,12 @@ try {
     firebase.initializeApp(cfg);
     firebase.messaging().onBackgroundMessage(m => {
       const d = m.data || {};
-      self.registration.showNotification(d.title || 'Your turn in Hexhold', {
-        body: d.body || '', tag: d.tag || 'hexhold', icon: 'icons/icon-192.png', data: { url: d.url || './' }
+      self.registration.showNotification(d.title || 'Your turn in Tumult', {
+        body: d.body || '', tag: d.tag || 'tumult', icon: 'icons/icon-192.png', data: { url: d.url || './' }
       });
     });
   }
-} catch (e) { /* alerts while Hexhold is open still work without this */ }
+} catch (e) { /* alerts while Tumult is open still work without this */ }
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();

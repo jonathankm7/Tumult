@@ -8,6 +8,6 @@ self.HEXHOLD_FIREBASE = {
    storageBucket: "tumult-6af95.firebasestorage.app",
    messagingSenderId: "106614487484",
    appId: "1:106614487484:web:a22fb12bec1300670453b9",
-  // Optional, for turn alerts that arrive while Hexhold is closed (SETUP.md, step 7).
+  // Optional, for turn alerts that arrive while Tumult is closed (SETUP.md, step 7).
   vapidKey: ""
 };

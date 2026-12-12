@@ -1,6 +1,6 @@
 {
-  "name": "Hexhold",
-  "short_name": "Hexhold",
+  "name": "Tumult",
+  "short_name": "Tumult",
   "description": "Turn-based hex island strategy. Take turns online with friends.",
   "start_url": "./",
   "scope": "./",

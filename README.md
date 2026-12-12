@@ -1,4 +1,4 @@
-# Hexhold
+# Tumult
 
 A turn-based hex island strategy game. Grow your realm, feed your army, take the island.
 
@@ -14,9 +14,9 @@ Play against the computer, pass a device around, or take turns online with frien
 | `js/firebase-config.js` | Your Firebase settings (fill this in) |
 | `js/net.js` | Talks to Firebase: sign-in, games, turns and seat links |
 | `sw.js` | Lets the game open offline, and shows turn alerts |
-| `manifest.webmanifest`, `icons/` | Let players install Hexhold on their home screen |
+| `manifest.webmanifest`, `icons/` | Let players install Tumult on their home screen |
 | `firestore.rules` | Database security rules (paste into Firebase) |
-| `functions/` | Optional server code that sends turn alerts while Hexhold is closed |
+| `functions/` | Optional server code that sends turn alerts while Tumult is closed |
 
 ## How online games work
 

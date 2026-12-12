@@ -1,4 +1,4 @@
-// Hexhold online layer: talks to Firebase (anonymous sign-in + Firestore + optional push).
+// Tumult online layer: talks to Firebase (anonymous sign-in + Firestore + optional push).
 // Data:
 //   games/{id}      lobby record: name, size, n, seats[{uid,name,ai}], uids[], host, status, cur, curUid, turn, mv, winner, updated
 //   gstate/{id}     packed game state: { s, mv, news }   (mv = number of turns sent so far)
@@ -109,12 +109,13 @@ export async function seatKey(id, i) {
 }
 
 // Send a finished turn. Fails with 'stale' if someone else already moved the game on.
-export async function sendTurn(id, mvOld, packed, news, upd) {
+// seen: how many out-of-turn surrenders this turn already accounts for.
+export async function sendTurn(id, mvOld, packed, news, upd, seen = 0) {
   return runTransaction(db, async tx => {
     const ref = doc(db, 'games', id);
     const s = await tx.get(ref);
     const g = s.exists() ? s.data() : null;
-    if (!g || g.mv !== mvOld || g.curUid !== uid) throw new Error('stale');
+    if (!g || g.mv !== mvOld || g.curUid !== uid || (g.resigned || []).length !== seen) throw new Error('stale');
     const mv = mvOld + 1;
     const nextUid = upd.winner < 0 ? (g.seats[upd.cur]?.uid || null) : null;
     tx.set(doc(db, 'gstate', id), { s: packed, mv, news });
@@ -126,6 +127,21 @@ export async function sendTurn(id, mvOld, packed, news, upd) {
   });
 }
 
+// Surrender while it is someone else's turn. winner >= 0 when that leaves only one realm standing.
+export async function resign(id, seat, winner) {
+  return runTransaction(db, async tx => {
+    const ref = doc(db, 'games', id);
+    const s = await tx.get(ref);
+    if (!s.exists()) throw new Error('gone');
+    const g = s.data();
+    if (g.seats[seat]?.uid !== uid || g.status !== 'active') throw new Error('not-yours');
+    const resigned = [...new Set([...(g.resigned || []), seat])];
+    const upd = { resigned, updated: Date.now() };
+    if (winner >= 0) Object.assign(upd, { status: 'over', winner, curUid: null });
+    tx.update(ref, upd);
+  });
+}
+
 export async function deleteGame(id) {
   const b = writeBatch(db);
   b.delete(doc(db, 'gstate', id));
@@ -133,7 +149,7 @@ export async function deleteGame(id) {
   await b.commit();
 }
 
-// Register this device for turn alerts that arrive even when Hexhold is closed.
+// Register this device for turn alerts that arrive even when Tumult is closed.
 export async function enablePush(vapidKey, reg) {
   const { getMessaging, getToken, isSupported } = await import(B + 'firebase-messaging.js');
   if (!(await isSupported())) return 'unsupported';

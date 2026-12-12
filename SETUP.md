@@ -1,19 +1,19 @@
-# Putting Hexhold online
+# Putting Tumult online
 
 This takes about 15 minutes. You need a Google account (for Firebase) and a GitHub account (for the website). Your players need nothing.
 
-Steps 1–6 give you a working site with online games. Step 7 is optional: it adds "your turn" alerts that arrive even when Hexhold is closed.
+Steps 1–6 give you a working site with online games. Step 7 is optional: it adds "your turn" alerts that arrive even when Tumult is closed.
 
 ## 1. Create a Firebase project
 
 1. Go to https://console.firebase.google.com and sign in with your Google account.
-2. Click **Create a project** (or **Add project**), name it, for example `hexhold`, and continue.
+2. Click **Create a project** (or **Add project**), name it, for example `tumult`, and continue.
 3. Turn Google Analytics off. It isn't needed. Click **Create project**.
 
 ## 2. Register the website with Firebase
 
 1. On the project's home page, click the **Web** icon (`</>`).
-2. Give it a nickname, such as `Hexhold web`. Leave "Firebase Hosting" unticked. Click **Register app**.
+2. Give it a nickname, such as `Tumult web`. Leave "Firebase Hosting" unticked. Click **Register app**.
 3. Firebase shows a block of code containing `const firebaseConfig = { ... }`.
 4. Open `js/firebase-config.js` in this folder. Copy each value from Firebase into the matching line: `apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId` and `appId`. Save the file.
 
@@ -34,11 +34,11 @@ This gives each player's browser an ID without anyone making an account.
 
 ## 5. Put the site on GitHub Pages
 
-1. Go to https://github.com/new and create a repository, for example `hexhold`. Make it **Public**, because GitHub Pages is free for public repositories.
+1. Go to https://github.com/new and create a repository, for example `tumult`. Make it **Public**, because GitHub Pages is free for public repositories.
 2. On the new repository's page, click **uploading an existing file**. Drag in **everything** in this folder, including the `js`, `icons` and `functions` folders. Click **Commit changes**.
    - The hidden file `.nojekyll` may not show in your file browser. That's fine; it's only a precaution.
 3. Open the repository's **Settings → Pages**. Under "Build and deployment", set **Source** to *Deploy from a branch*, the branch to `main`, and the folder to `/ (root)`. Click **Save**.
-4. After a minute or two, the page shows your site's address, for example `https://your-name.github.io/hexhold/`.
+4. After a minute or two, the page shows your site's address, for example `https://your-name.github.io/tumult/`.
 
 ## 6. Allow your site's address in Firebase
 
@@ -47,11 +47,11 @@ This gives each player's browser an ID without anyone making an account.
 
 Open your site and click **Online games**. Within a few seconds, the lobby should show "No games are waiting for you." Create a game, send yourself the invite link, and open it in a private browser window to play both sides.
 
-## 7. Optional: turn alerts when Hexhold is closed
+## 7. Optional: turn alerts when Tumult is closed
 
-Without this step, players who switch on **Turn alerts** are told when it's their turn as long as Hexhold is open in a browser tab, even a background one.
+Without this step, players who switch on **Turn alerts** are told when it's their turn as long as Tumult is open in a browser tab, even a background one.
 
-For alerts that arrive when Hexhold is closed:
+For alerts that arrive when Tumult is closed:
 
 1. **Get a push key.** In Firebase, open **Project settings** (the gear icon) → **Cloud Messaging**. Under "Web Push certificates", click **Generate key pair**. Copy the key into the `vapidKey` line of `js/firebase-config.js`, then upload that file to GitHub again.
 2. **Upgrade to the Blaze plan.** Click **Upgrade** at the bottom of the left menu. Blaze needs a payment card. Its free allowance covers far more than a game among friends will use, and you can set a budget alert of, say, $1.
@@ -65,11 +65,13 @@ For alerts that arrive when Hexhold is closed:
    ```
    When `firebase use --add` asks, pick your project.
 
-**iPhone and iPad:** Safari only allows alerts for websites added to the home screen. Open the site, tap **Share → Add to Home Screen**, open Hexhold from the new icon, then switch on **Turn alerts**.
+**iPhone and iPad:** Safari only allows alerts for websites added to the home screen. Open the site, tap **Share → Add to Home Screen**, open Tumult from the new icon, then switch on **Turn alerts**.
 
 ## Updating the game later
 
 Upload the changed files to the GitHub repository again. Players get the new version the next time they open the site.
+
+If `firestore.rules` changed too, paste the whole file into **Firestore Database → Rules** again and click **Publish**, as in step 4.
 
 ## Trying it on your own computer
 
