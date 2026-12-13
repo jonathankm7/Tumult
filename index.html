@@ -129,7 +129,7 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
   <ul id="players"></ul>
   <details><summary>How to play</summary><ul>
     <li>Joined hexes of one colour form a territory. A territory of 2+ hexes has a hall that stores its food.</li>
-    <li>Every hex makes 1 food per turn. At the start of your turn each unit eats its upkeep; any unit the store can't feed dies, strongest first.</li>
+    <li>Every hex makes 1 food per turn. At the start of your turn each unit eats its upkeep. If a territory can't feed every unit in it, they all starve. If a hall is taken, the food stored in it is lost.</li>
     <li>A starved unit leaves a grave. Graves and trees make no food. Move or place a unit on one in your territory to clear it; that ends the unit's turn.</li>
     <li>A grave left for two of your turns becomes a tree: a palm on the coast, a pine inland. Each round palms creep to neighbouring coast hexes and pines fill hexes that touch two pines (a 25% and 15% chance per hex), so keep clearing them.</li>
     <li>Spend food on units or towers. Place them inside the territory, or straight onto a neighbouring hex to conquer it.</li>
@@ -139,6 +139,7 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
     <li>Moving inside your territory is free. Conquering ends that unit's turn.</li>
     <li>Cut a hall off and the territory loses its store. The last realm with a territory wins.</li>
     <li>Games: one screen lists your online games and the game on this device. Under New game, choose Online with friends or On this device. For an online game, send the invite link; friends open it, pick a name and take a seat, with no account needed. Your moves stay on your device until you press End turn. The red number shows how many games are waiting for your turn. Online, you can surrender at any time, even when it isn't your turn. The game's creator can send each player a seat link (Seat links, under the game) that puts them back in their seat on any device.</li>
+    <li>Every AI realm has its own personality, shown next to its name in the players list: Aggressive, Cautious, Vengeful (goes after whoever took its land), Strangler (cuts territories off from their halls so they starve), Heavy-handed (big units) or Builder (towers). Each game deals new ones.</li>
     <li>Once you hold 60% of the island and only AI realms are left, they offer to surrender. Decline and they ask again at 70%, 80% and so on. You can surrender too.</li>
     <li>Drag to pan, scroll or pinch to zoom, tap the mini map to jump. Keys: Tab (or Next) jumps to the next territory with idle units or food to spend, Shift+Tab goes back, Esc cancels, E ends turn, R or Ctrl+Z undoes, + and − zoom.</li>
   </ul></details>
@@ -333,7 +334,9 @@ function fix(s,pref){
       let spot=-1,bv=-1;
       for(const k of hexes){const x=s.hx[k];if(x.u||x.tw||x.g||x.tr)continue;const v=inner(k);if(v>bv){bv=v;spot=k}}
       if(spot<0)spot=hexes.find(k=>!s.hx[k].u)??-1;
-      if(spot>=0){const d=s.hx[spot];d.tw=false;d.g=0;d.tr=0;d.cap=true;d.f=0;t.cap=spot}
+      // no free hex at all: the hall replaces the strongest unit (the most enclosed one on a tie)
+      if(spot<0){let hi=0;bv=-1;for(const k of hexes){const u=s.hx[k].u,v=inner(k);if(u>hi||(u===hi&&v>bv)){hi=u;bv=v;spot=k}}}
+      if(spot>=0){const d=s.hx[spot];d.u=0;d.m=false;d.tw=false;d.g=0;d.tr=0;d.cap=true;d.f=0;t.cap=spot}
     }
   }
   s.tid=tid;s.ts=ts;
@@ -378,6 +381,7 @@ function place(s,to,tier,moved,kind,p){
 }
 function startTurn(s){
   const p=s.cur;s.died=0;
+  const gr=s.players[p].gr;if(gr)for(const q in gr){gr[q]=Math.round(gr[q]*85)/100;if(gr[q]<.2)delete gr[q]}
   const kill=k=>{const h=s.hx[k];h.u=0;h.m=false;h.g=GRAVE;s.died++};
   s.hx.forEach((h,i)=>{if(h.o===p){h.m=false;if(h.g){h.g--;if(!h.g)h.tr=coastal(s,i)?1:2}}});
   for(const t of s.ts){
@@ -385,7 +389,8 @@ function startTurn(s){
     const us=t.hexes.filter(k=>s.hx[k].u).sort((a,b)=>s.hx[b].u-s.hx[a].u);
     if(t.cap<0){us.forEach(kill);continue}
     const c=s.hx[t.cap];c.f+=inc(s,t);
-    for(const k of us){const up=TIERS[s.hx[k].u].u;if(c.f>=up)c.f-=up;else kill(k)}
+    const up=us.reduce((a,k)=>a+TIERS[s.hx[k].u].u,0);
+    if(c.f>=up)c.f-=up;else us.forEach(kill);
   }
   fix(s);
 }
@@ -402,6 +407,7 @@ function act(s,a){
   if(a.type==='move'){
     const h=s.hx[a.from];if(!h||h.o!==p||!h.u)return false;pref=terrAt(s,a.from)?.cap??-1;
     const kind=targets(s,a.from,h.u,terrAt(s,a.from)).get(a.to);if(!kind)return false;
+    if(kind==='take')grudge(s,s.hx[a.to].o,p,s.hx[a.to].cap?5:1);
     const tier=h.u,m=h.m;h.u=0;h.m=false;place(s,a.to,tier,m,kind,p);
   }else if(a.type==='buy'){
     const t=s.ts.find(t=>t.cap===a.t&&t.o===p);if(!t)return false;
@@ -412,6 +418,7 @@ function act(s,a){
     }else{
       const T=TIERS[a.tier];if(!T||c.f<T.c)return false;
       const kind=targets(s,-1,a.tier,t).get(a.to);if(!kind)return false;
+      if(kind==='take')grudge(s,s.hx[a.to].o,p,s.hx[a.to].cap?5:1);
       c.f-=T.c;place(s,a.to,a.tier,false,kind,p);
     }
   }else if(a.type==='end'){nextTurn(s);return true}
@@ -430,12 +437,45 @@ function act(s,a){
 }
 
 /* ================= AI ================= */
+// Each AI realm has a personality: six traits from 0 to 1, with one or two strong ones.
+// They come from the game's seed, so every device sees the same personalities.
+const TRAITS=[['ag','Aggressive','attacks often and spends freely'],['ca','Cautious','keeps food in reserve and guards its land'],['ve','Vengeful','goes after whoever took its land'],['cu','Strangler','cuts territories off from their halls to starve them'],['bg','Heavy-handed','likes big units'],['bu','Builder','puts up towers']];
+function makePers(seed,i){
+  const R=rng(((seed|0)^0x5bd1e995)+i*7907),o={},ks=TRAITS.map(t=>t[0]);
+  ks.forEach(k=>{o[k]=Math.round(R()*45)/100});
+  const strong=R()<.4?1:2;
+  for(let n=0;n<strong;n++){const k=ks.splice(Math.floor(R()*ks.length),1)[0];o[k]=Math.round(65+R()*35)/100}
+  if(o.ag>=.6&&o.ca>=.6){if(R()<.5)o.ag=.25;else o.ca=.25}
+  return o;
+}
+function pers(s,p){const pl=s.players[p];return pl.pers||(pl.pers=makePers(s.seed,p))}
+function traitNames(s,p){const P=pers(s,p);return TRAITS.filter(([k])=>P[k]>=.6).sort((a,b)=>P[b[0]]-P[a[0]]).map(t=>t[1])}
+function aiLabel(s,p){const t=traitNames(s,p);return 'AI'+(t.length?' · '+t.join(', '):'')}
+// Grudges: realm v remembers who took its hexes (halls count more). They fade each turn.
+function grudge(s,v,p,w){if(v<0||v===p||!s.players[v])return;const pl=s.players[v];pl.gr=pl.gr||{};pl.gr[p]=Math.round(((pl.gr[p]||0)+w)*100)/100}
+// How much taking enemy hex k would cut its territory off from its hall.
+function cutValue(s,k){
+  const NN=N(s),h=s.hx[k],id=s.tid[k];if(id<0)return 0;
+  const ring=NN[k].map(j=>j>=0&&s.tid[j]===id);let arcs=0;
+  for(let i=0;i<6;i++)if(ring[i]&&!ring[(i+5)%6])arcs++;
+  if(arcs<2)return 0;
+  const seen=new Set([k]);let v=8;
+  for(let i=0;i<6;i++){
+    const st=NN[k][i];if(!ring[i]||seen.has(st))continue;
+    const part=[st];seen.add(st);let hall=false;
+    for(let q=0;q<part.length;q++){const x=part[q];if(s.hx[x].cap)hall=true;for(const j of NN[x])if(j>=0&&!seen.has(j)&&s.tid[j]===id){seen.add(j);part.push(j)}}
+    if(!hall)for(const x of part){v+=1.5;if(s.hx[x].u)v+=TIERS[s.hx[x].u].u*1.2}
+  }
+  return Math.min(v,80);
+}
 function score(s,k,p){
-  const h=s.hx[k],NN=N(s);let v=4+Math.random()*2;
-  if(h.cap)v+=24+h.f*.5;if(h.u)v+=8*h.u;if(h.tw)v+=10;
+  const h=s.hx[k],NN=N(s),P=pers(s,p);let v=4+Math.random()*2;
+  if(h.cap)v+=24+h.f*.5*(1+P.cu);if(h.u)v+=8*h.u*(.6+P.ag*.8);if(h.tw)v+=10;
   const own=new Set();let c=0;
   for(const j of NN[k])if(j>=0&&s.hx[j].land&&s.hx[j].o===p){c++;own.add(s.tid[j])}
-  v+=c*1.5;if(own.size>1)v+=12;
+  v+=c*1.5*(.5+P.ca);if(own.size>1)v+=12;
+  const g=s.players[p].gr?.[h.o]||0;v+=Math.min(g,15)*P.ve*1.6;
+  if(P.cu>=.3)v+=P.cu*cutValue(s,k);
   return v;
 }
 function borders(s,t){
@@ -444,7 +484,37 @@ function borders(s,t){
   return out;
 }
 function aiTurn(s){
-  const p=s.cur,NN=N(s),rep=new Set();
+  const p=s.cur,NN=N(s),rep=new Set(),P=pers(s,p);
+  // the bar a move or buy must clear: cautious realms wait for good chances, aggressive ones take anything
+  const bar=(P.ca-P.ag)*8,reserve=Math.round(P.ca*14),turnsCover=Math.max(.5,1.5+3*P.ca-1.5*P.ag);
+  // heavy-handed realms join two idle units into a bigger one, only when the territory can feed it
+  const mergeStep=()=>{
+    for(const t of s.ts){
+      if(t.o!==p||t.cap<0)continue;
+      const idle=t.hexes.filter(k=>s.hx[k].u&&!s.hx[k].m&&s.hx[k].u<4);if(idle.length<2)continue;
+      const net=inc(s,t)-upk(s,t);
+      idle.sort((a,b)=>s.hx[b].u-s.hx[a].u);
+      for(let x=0;x<idle.length;x++)for(let y=x+1;y<idle.length;y++){
+        const a=idle[x],b=idle[y],sum=s.hx[a].u+s.hx[b].u;if(sum>4)continue;
+        const extra=TIERS[sum].u-TIERS[s.hx[a].u].u-TIERS[s.hx[b].u].u;if(net-extra<1)continue;
+        if(targets(s,b,s.hx[b].u,t).get(a)==='merge'){act(s,{type:'move',from:b,to:a});return true}
+      }
+    }
+    return false;
+  };
+  // towers: builders (and, less so, cautious realms) put up more of them on smaller territories
+  const bw=Math.max(P.bu,P.ca*.7),minT=Math.round(7-3*bw),per=7-4*bw;
+  const towerStep=()=>{
+    for(const t of s.ts){
+      if(t.o!==p||t.cap<0||t.hexes.length<minT)continue;
+      const c=s.hx[t.cap],tw=t.hexes.filter(k=>s.hx[k].tw).length;
+      if(c.f<TOWER+6-Math.round(5*bw)||tw>=t.hexes.length/per)continue;
+      let bk=-1,bv=1;
+      for(const k of t.hexes){const h=s.hx[k];if(h.u||h.tw||h.cap||h.g||h.tr||prot(s,k)>=2)continue;let e=0;for(const j of NN[k])if(j>=0&&s.hx[j].land&&s.hx[j].o!==p)e++;if(e>bv){bv=e;bk=k}}
+      if(bk>=0&&act(s,{type:'buy',t:t.cap,tier:'tower',to:bk}))return true;
+    }
+    return false;
+  };
   for(let guard=0;guard<3000&&s.winner<0;guard++){
     let mv=null,buy=null;
     for(const t of s.ts){
@@ -452,27 +522,27 @@ function aiTurn(s){
       const units=t.hexes.filter(k=>s.hx[k].u&&!s.hx[k].m),c=t.cap>=0?s.hx[t.cap]:null;
       if(!units.length&&(!c||c.f<TIERS[1].c))continue;
       const B=borders(s,t);if(!B.length)continue;
-      for(const i of units){const u=s.hx[i].u;for(const b of B)if(u>b.pr){const v=b.v-u*.5;if(!mv||v>mv.v)mv={v,a:{type:'move',from:i,to:b.j}}}}
+      for(const i of units){const u=s.hx[i].u;for(const b of B)if(u>b.pr){const v=b.v-u*.5;if(v>bar&&(!mv||v>mv.v))mv={v,a:{type:'move',from:i,to:b.j}}}}
       if(mv||!c)continue;
       const income=inc(s,t),up=upk(s,t);
       for(let tier=1;tier<=4;tier++){
         const T=TIERS[tier];if(c.f<T.c)break;
-        const net=income+1-up-T.u;if(net<0&&c.f-T.c<-net*2)continue;
-        for(const b of B)if(b.pr===tier-1){const v=b.v-T.c/4;if(v>0&&(!buy||v>buy.v))buy={v,a:{type:'buy',t:t.cap,tier,to:b.j}}}
+        if(c.f-T.c<reserve&&tier>1)continue;
+        if(tier===1&&P.bg>=.6&&t.hexes.some(k=>s.hx[k].u))continue;
+        const net=income+1-up-T.u;if(net<0&&c.f-T.c<-net*turnsCover)continue;
+        if(net<0&&P.ca>=.6)continue;
+        for(const b of B)if(b.pr<tier){
+          const over=tier-1-b.pr;if(over>0&&P.bg<.4)continue;
+          const v=b.v-T.c/4*(1.3-P.ag*.6)+P.bg*tier*3-over*(1-P.bg)*6;
+          if(v>Math.max(0,bar)&&(!buy||v>buy.v))buy={v,a:{type:'buy',t:t.cap,tier,to:b.j}};
+        }
       }
     }
     if(mv){act(s,mv.a);continue}
+    if(P.bu>=.6&&towerStep())continue;
     if(buy){act(s,buy.a);continue}
-    let placed=false;
-    for(const t of s.ts){
-      if(t.o!==p||t.cap<0||t.hexes.length<6)continue;
-      const c=s.hx[t.cap],tw=t.hexes.filter(k=>s.hx[k].tw).length;
-      if(c.f<TOWER+6||tw>=t.hexes.length/7)continue;
-      let bk=-1,bv=1;
-      for(const k of t.hexes){const h=s.hx[k];if(h.u||h.tw||h.cap||h.g||prot(s,k)>=2)continue;let e=0;for(const j of NN[k])if(j>=0&&s.hx[j].land&&s.hx[j].o!==p)e++;if(e>bv){bv=e;bk=k}}
-      if(bk>=0){act(s,{type:'buy',t:t.cap,tier:'tower',to:bk});placed=true;break}
-    }
-    if(placed)continue;
+    if(P.bg>=.5&&mergeStep())continue;
+    if(towerStep())continue;
     // clear graves and trees: idle units first, otherwise a Forager if the territory can afford one
     let cleared=false;
     for(const t of s.ts){
@@ -626,7 +696,7 @@ function renderMap(){
 function renderPanel(){
   const s=S,pc=PAL[s.cur],pl=s.players[s.cur],me=human();
   const g=online?ON.games.get(online.id):null;
-  const seatLbl=i=>{const st=g?.seats?.[i];return !st?'':st.ai?'AI':!st.uid?'Open seat':st.uid===ON.me?'You':PAL[i][0]},pn=i=>esc(pname(i));
+  const seatLbl=i=>{const st=g?.seats?.[i];return !st?'':st.ai?aiLabel(s,i):!st.uid?'Open seat':st.uid===ON.me?'You':PAL[i][0]},pn=i=>esc(pname(i));
   $("who").innerHTML=s.winner>=0?`<i class="sw" style="background:${PAL[s.winner][1]}"></i>${pn(s.winner)} holds the island`:`<i class="sw" style="background:${pc[1]}"></i>${pn(s.cur)}${pl.ai?' is planning…':"'s turn"}`;
   const mode=$('mode');
   if(online){
@@ -644,7 +714,7 @@ function renderPanel(){
     const c=s.hx[t.cap],income=inc(s,t),gr=t.hexes.length-income,up=upk(s,t),net=income-up;
     $('terr').innerHTML=`<div class="food"><svg viewBox="0 0 40 40"><use href="#hall" color="${pc[2]}"/></svg><b>${c.f}</b><span>food in this territory</span></div>
       <div class="bal"><span>+${income} from ${t.hexes.length} hexes${gr?` (${gr} under graves or trees)`:''}</span><span>−${up} upkeep</span><span class="${net<0?'neg':''}">${net<0?'−':'+'}${Math.abs(net)} per turn</span></div>
-      ${c.f+net<0?'<p class="warn">Not enough food next turn: some units will starve.</p>':''}`;
+      ${c.f+net<0?'<p class="warn">Not enough food next turn: every unit here will starve.</p>':''}`;
   }else $('terr').innerHTML=`<p class="mute">${s.winner>=0?'This game is over.':me?'Tap one of your territories to see its food and shop.':online?(g?.status==='open'?'The game starts once every human seat is taken.':'Waiting for '+pn(s.cur)+' to play. You can look around the map meanwhile.'):'Waiting for '+pc[0]+'…'}</p>`;
   const f=mine?s.hx[t.cap].f:-1;
   $('shop').innerHTML=[1,2,3,4,'tower'].map(k=>{
@@ -672,7 +742,7 @@ function renderPanel(){
     el.innerHTML=pct>=14?`<b>${esc(pname(i))}</b><span>${r}%</span>`:pct>=5?`<b>${r}%</b>`:'';
   });
   sp.setAttribute('aria-label','Share of the island: '+s.players.map((p,i)=>`${pname(i)} ${Math.round(cnt[i]/tot*100)}%`).join(', '));
-  $('players').innerHTML=s.players.map((p,i)=>`<li class="${i===s.cur?'cur':''} ${p.alive?'':'out'}"><i class="sw" style="background:${PAL[i][1]}"></i><span>${esc(pname(i))}</span><small>${online?esc(seatLbl(i)):p.ai?"AI":"Human"}</small><b>${p.alive?cnt[i]:'out'}</b></li>`).join('');
+  $('players').innerHTML=s.players.map((p,i)=>`<li class="${i===s.cur?'cur':''} ${p.alive?'':'out'}"><i class="sw" style="background:${PAL[i][1]}"></i><span>${esc(pname(i))}</span><small${p.ai?` title="${esc(traitNames(s,i).map(n=>n+': '+TRAITS.find(t=>t[1]===n)[2]).join('. '))}"`:''}>${online?esc(seatLbl(i)):p.ai?esc(aiLabel(s,i)):"Human"}</small><b>${p.alive?cnt[i]:'out'}</b></li>`).join('');
   $('log').textContent=msg;
 }
 function render(){renderMap();renderPanel()}
@@ -973,7 +1043,7 @@ async function shareLink(url,title,text){
 function pack(s){
   let h='';const f={};
   s.hx.forEach((x,i)=>{h+=String.fromCharCode(48+(x.land?x.o+1:0))+x.u+(x.m?1:0)+(x.tw?1:0)+(x.cap?1:0)+(x.g||0)+(x.tr||0);if(x.cap)f[i]=x.f});
-  return JSON.stringify({w:s.w,h:s.h,hx:h,f,players:s.players.map(p=>({ai:!!p.ai,alive:!!p.alive,resigned:!!p.resigned})),cur:s.cur,turn:s.turn,winner:s.winner,seed:s.seed,rs:s.rs,offerAt:s.offerAt??null,how:s.how||null,died:s.died||0});
+  return JSON.stringify({w:s.w,h:s.h,hx:h,f,players:s.players.map(p=>{const o={ai:!!p.ai,alive:!!p.alive,resigned:!!p.resigned};if(p.pers)o.pers=p.pers;if(p.gr&&Object.keys(p.gr).length)o.gr=p.gr;return o}),cur:s.cur,turn:s.turn,winner:s.winner,seed:s.seed,rs:s.rs,offerAt:s.offerAt??null,how:s.how||null,died:s.died||0});
 }
 function unpack(str){
   const o=JSON.parse(str);
@@ -1312,7 +1382,7 @@ start({});
 initOnline();
 
 /* expose engine for testing / future multiplayer */
-window.Tumult={newGame,act,aiTurn,fix,targets,offerable,share,maybeOffer,pack,unpack,get state(){return S},get _on(){return ON}};
+window.Tumult={newGame,act,aiTurn,fix,pers,cutValue,aiLabel,targets,offerable,share,maybeOffer,pack,unpack,get state(){return S},get _on(){return ON}};
 }
 </script>
 </body>
