@@ -25,8 +25,11 @@ h1{font:700 34px/1.05 Fredoka,system-ui,sans-serif;margin:0;letter-spacing:.5px}
 header p{margin:0;color:var(--mute);font-size:15px}
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
 #wrap{position:relative;min-height:0;background:var(--sea);overflow:hidden}
-#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
-#map.drag{cursor:grabbing}
+#stage{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;background-color:#0f3d52;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='34'%3E%3Cpath d='M6 22q7-6 14 0M38 9q7-6 14 0' stroke='%23fff' stroke-opacity='.09' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")}
+#stage.drag{cursor:grabbing}
+/* the island is drawn once at full size, then moved and scaled as one picture */
+#map{position:absolute;left:0;top:0;display:block;transform-origin:0 0;overflow:visible}
+#map.moving{will-change:transform}
 .h{cursor:pointer}.h:hover{fill-opacity:.82}
 #zoom{position:absolute;top:10px;right:10px;display:flex;flex-direction:column;gap:6px}
 #zoom button{width:44px;background:rgba(10,39,51,.86);font-size:20px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.3)}
@@ -114,7 +117,7 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 <div id="spread" role="img" aria-label="Share of the island by realm"></div>
 <main>
 <div id="wrap">
-  <svg id="map" viewBox="0 0 800 600" aria-label="Island map"></svg>
+  <div id="stage"><svg id="map" viewBox="0 0 800 600" aria-label="Island map"></svg></div>
   <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole island">All</button></div>
   <canvas id="mini" aria-label="Mini map: tap to move the view"></canvas>
 </div>
@@ -569,7 +572,7 @@ function aiTurn(s){
 
 /* ================= UI ================= */
 const $=id=>document.getElementById(id);
-const mapEl=$('map'),wrap=$('wrap'),ov=$('ov'),card=$('card'),mini=$('mini'),mbase=document.createElement('canvas');
+const mapEl=$('map'),stage=$('stage'),wrap=$('wrap'),ov=$('ov'),card=$('card'),mini=$('mini'),mbase=document.createElement('canvas');
 const KEY='hexhold-save-1';
 const CORN=[0,1,2,3,4,5].map(k=>{const a=Math.PI/180*(60*k-30);return [Math.cos(a)*SZ,Math.sin(a)*SZ]});
 const HEXW=R3*SZ;
@@ -606,7 +609,17 @@ function applyCam(){
   cam.x=hw*2>=BB.w?BB.x+BB.w/2:Math.min(BB.x+BB.w-hw,Math.max(BB.x+hw,cam.x));
   cam.y=hh*2>=BB.h?BB.y+BB.h/2:Math.min(BB.y+BB.h-hh,Math.max(BB.y+hh,cam.y));
   VB=[cam.x-hw,cam.y-hh,hw*2,hh*2];
-  mapEl.setAttribute('viewBox',VB.map(v=>v.toFixed(1)).join(' '));
+  // the camera maths above runs at once; the screen updates at most once per frame
+  if(!camRaf)camRaf=requestAnimationFrame(paintCam);
+}
+let camRaf=0,camIdle=0;
+function paintCam(){
+  camRaf=0;if(!BB)return;const z=cam.z;
+  mapEl.style.transform=`translate(${(-(VB[0]-BB.x)*z).toFixed(2)}px,${(-(VB[1]-BB.y)*z).toFixed(2)}px) scale(${z.toFixed(4)})`;
+  stage.style.backgroundSize=`${(64*z).toFixed(2)}px ${(34*z).toFixed(2)}px`;
+  stage.style.backgroundPosition=`${(-VB[0]*z).toFixed(1)}px ${(-VB[1]*z).toFixed(1)}px`;
+  // while moving, the browser slides one finished picture; once still, it redraws it sharp
+  mapEl.classList.add('moving');clearTimeout(camIdle);camIdle=setTimeout(()=>mapEl.classList.remove('moving'),180);
   drawMini();
 }
 function focus(i){if(i<0)return;const [x,y]=C(i);cam={x,y,z:cam&&cam.z>0?Math.max(cam.z,.85):.85};applyCam()}
@@ -654,11 +667,13 @@ function renderMap(){
   let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
   for(const i of land){const [x,y]=C(i);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}
   const m=SZ*1.6;BB={x:x0-m,y:y0-m-8,w:x1-x0+2*m,h:y1-y0+2*m+16};
-  const parts=[],cl=[],be=[];let bd='',st='';
+  mapEl.setAttribute('viewBox',`${BB.x.toFixed(1)} ${BB.y.toFixed(1)} ${BB.w.toFixed(1)} ${BB.h.toFixed(1)}`);
+  mapEl.setAttribute('width',BB.w.toFixed(1));mapEl.setAttribute('height',BB.h.toFixed(1));
+  const parts=[];let bd='',st='',cl='',be='';
   const selTid=selT>=0&&s.hx[selT]&&s.hx[selT].o===s.cur&&human()?s.tid[selT]:-2;
   for(const i of land){
     const P=poly(i),pc=PAL[s.hx[i].o],[x,y]=C(i);
-    cl.push(`<polygon points="${poly(i,7)}"/>`);be.push(`<polygon points="${P}"/>`);
+    cl+='M'+poly(i,7)+'Z';be+='M'+P+'Z';
     parts.push(`<polygon class="h" data-i="${i}" points="${P}" fill="${pc[1]}" stroke="${pc[2]}"/>`);
     NN[i].forEach((j,d)=>{
       const jl=j>=0&&s.hx[j].land,b1=jl&&j>i&&s.hx[j].o!==s.hx[i].o,b2=s.tid[i]===selTid&&(!jl||s.tid[j]!==selTid);
@@ -667,9 +682,8 @@ function renderMap(){
       if(b1)bd+=e;if(b2)st+=e;
     });
   }
-  let a=`<rect x="-20000" y="-20000" width="40000" height="40000" fill="url(#wave)"/>`;
-  a+=`<g fill="#072029" stroke="#072029" stroke-width="9" stroke-linejoin="round">${cl.join('')}</g>`;
-  a+=`<g fill="#e8d6a2" stroke="#e8d6a2" stroke-width="9" stroke-linejoin="round">${be.join('')}</g>`;
+  let a=`<path d="${cl}" fill="#072029" stroke="#072029" stroke-width="9" stroke-linejoin="round"/>`;
+  a+=`<path d="${be}" fill="#e8d6a2" stroke="#e8d6a2" stroke-width="9" stroke-linejoin="round"/>`;
   a+=`<g stroke-width="1" stroke-opacity=".5">${parts.join('')}</g>`;
   a+=`<g pointer-events="none" fill="none" stroke-linecap="round"><path d="${bd}" stroke="#123341" stroke-opacity=".7" stroke-width="2.6"/><path d="${st}" stroke="#fff" stroke-width="3.6"/>`;
   if(sel&&sel.kind==='unit'&&human())a+=`<polygon points="${poly(sel.from)}" fill="#fff" fill-opacity=".28" stroke="#fffbe0" stroke-width="3"/>`;
@@ -791,10 +805,43 @@ function idleFor(k,need,mode){
   });
   return best;
 }
+// Several actions as one step (one undo); if any fails, nothing changes.
+function doActs(list){
+  snap();const keep=JSON.stringify(S);
+  for(const a of list)if(!act(S,a)){S=JSON.parse(keep);fix(S);undo.pop();return false}
+  save();
+  if(S.winner>=0){sel=null;render();showEnd()}
+  return true;
+}
+// No free unit is strong enough to take hex k: make one, using as little food as possible.
+// Ways, per bordering territory: join two idle units (free), add a bought unit to an idle one,
+// or buy the whole unit. Cheapest wins; on a tie, the selected territory, then the one with more food.
+function buildPlan(k,need,touch){
+  let best=null;
+  const consider=(cost,steps,acts,note,t)=>{
+    const key=[cost,steps,t.cap===selT?0:1,-S.hx[t.cap].f];
+    const i=best?key.findIndex((v,j)=>v!==best.key[j]):-1;
+    if(!best||(i>=0&&key[i]<best.key[i]))best={key,acts,note};
+  };
+  for(const t of touch){
+    const food=S.hx[t.cap].f,idle=t.hexes.filter(i=>S.hx[i].u&&!S.hx[i].m&&S.hx[i].u<need);
+    const nm=u=>TIERS[u].n;
+    for(let x=0;x<idle.length;x++)for(let y=x+1;y<idle.length;y++){
+      const A=idle[x],B=idle[y],sum=S.hx[A].u+S.hx[B].u;if(sum<need||sum>4)continue;
+      consider(0+(sum-need)*.1,2,[{type:'move',from:B,to:A},{type:'move',from:A,to:k}],`Joined a ${nm(S.hx[A].u)} and a ${nm(S.hx[B].u)} into a ${nm(sum)} to take the hex.`,t);
+    }
+    for(const A of idle){
+      const add=need-S.hx[A].u,c=TIERS[add].c;if(food<c)continue;
+      consider(c,2,[{type:'buy',t:t.cap,tier:add,to:A},{type:'move',from:A,to:k}],`Added a ${nm(add)} (${c} food) to a ${nm(S.hx[A].u)} to make a ${nm(need)} and take the hex.`,t);
+    }
+    if(food>=TIERS[need].c)consider(TIERS[need].c,1,[{type:'buy',t:t.cap,tier:need,to:k}],'',t);
+  }
+  return best;
+}
 // Double-click: send an idle unit to that hex, or buy the right one if none is free.
 function quickBuy(k){
   if(!human())return;
-  const h=S.hx[k];let a=null,why='';
+  const h=S.hx[k];let a=null,why='',made='';
   if(!h.land)return;
   if(h.o===S.cur){
     const t=terrAt(S,k);
@@ -816,14 +863,14 @@ function quickBuy(k){
       const touch=S.ts.filter(t=>t.o===S.cur&&t.cap>=0&&NN[k].some(j=>j>=0&&S.tid[j]===S.tid[t.cap]));
       if(!touch.length)why='None of your territories borders that hex.';
       else{
-        const ok=touch.filter(t=>S.hx[t.cap].f>=T.c).sort((x,y)=>(y.cap===selT)-(x.cap===selT)||S.hx[y.cap].f-S.hx[x.cap].f);
-        if(ok.length)a={type:'buy',t:ok[0].cap,tier:need,to:k};
-        else why=`Taking that hex needs a ${T.n} (${T.c} food). No bordering territory has enough.`;
+        const plan=buildPlan(k,need,touch);
+        if(plan){a=plan.acts;made=plan.note}
+        else why=`Taking that hex needs a ${T.n}. No bordering territory has one free, idle units to join into one, or enough food to make one.`;
       }
     }
   }
-  if(a&&doAct(a)){
-    sel=null;note='';
+  if(a&&(Array.isArray(a)?doActs(a):doAct(a))){
+    sel=null;note=made;
     if(S.winner<0){const t=terrAt(S,k);if(t&&t.o===S.cur&&t.cap>=0)selT=t.cap}
   }else if(!a)note=why;
   render();
@@ -951,10 +998,10 @@ function showFallen(){
 
 /* ---------- input: pan, pinch, tap ---------- */
 const ptrs=new Map();let drag=null,pinch=null;
-mapEl.addEventListener('pointerdown',e=>{
+stage.addEventListener('pointerdown',e=>{
   if(e.button>0)return;
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  try{mapEl.setPointerCapture(e.pointerId)}catch(_){}
+  try{stage.setPointerCapture(e.pointerId)}catch(_){}
   if(ptrs.size===1){const g=e.target.closest('[data-i]');drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:false,k:g?+g.dataset.i:-1}}
   else if(ptrs.size===2){
     const [a,b]=[...ptrs.values()],r=wrap.getBoundingClientRect();
@@ -962,7 +1009,7 @@ mapEl.addEventListener('pointerdown',e=>{
     pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:cam.z,mx:VB[0]+((a.x+b.x)/2-r.left)/cam.z,my:VB[1]+((a.y+b.y)/2-r.top)/cam.z};
   }
 });
-mapEl.addEventListener('pointermove',e=>{
+stage.addEventListener('pointermove',e=>{
   if(!ptrs.has(e.pointerId))return;
   ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size>=2&&pinch){
@@ -972,7 +1019,7 @@ mapEl.addEventListener('pointermove',e=>{
     cam.x=pinch.mx-(px-W/2)/cam.z;cam.y=pinch.my-(py-H/2)/cam.z;applyCam();
   }else if(drag){
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(!drag.moved&&Math.hypot(dx,dy)>7){drag.moved=true;mapEl.classList.add('drag')}
+    if(!drag.moved&&Math.hypot(dx,dy)>7){drag.moved=true;stage.classList.add('drag')}
     if(drag.moved){cam.x=drag.cx-dx/cam.z;cam.y=drag.cy-dy/cam.z;applyCam()}
   }
 });
@@ -980,13 +1027,13 @@ function ptrEnd(e){
   if(!ptrs.has(e.pointerId))return;
   ptrs.delete(e.pointerId);
   if(ptrs.size===0){
-    mapEl.classList.remove('drag');
+    stage.classList.remove('drag');
     if(drag&&!drag.moved&&e.type==='pointerup')tap(drag.k);
     drag=null;pinch=null;
   }else if(ptrs.size===1){const [p]=[...ptrs.values()];pinch=null;drag={x:p.x,y:p.y,cx:cam.x,cy:cam.y,moved:true,k:-1}}
 }
-mapEl.addEventListener('pointerup',ptrEnd);mapEl.addEventListener('pointercancel',ptrEnd);
-mapEl.addEventListener('wheel',e=>{e.preventDefault();const r=wrap.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+stage.addEventListener('pointerup',ptrEnd);stage.addEventListener('pointercancel',ptrEnd);
+stage.addEventListener('wheel',e=>{e.preventDefault();const r=wrap.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 function miniGo(e){if(!mm)return;const r=mini.getBoundingClientRect();cam.x=BB.x+(e.clientX-r.left)/mm.sc;cam.y=BB.y+(e.clientY-r.top)/mm.sc;applyCam()}
 mini.addEventListener('pointerdown',e=>{try{mini.setPointerCapture(e.pointerId)}catch(_){}miniGo(e)});
 mini.addEventListener('pointermove',e=>{if(e.buttons)miniGo(e)});
@@ -1382,7 +1429,7 @@ start({});
 initOnline();
 
 /* expose engine for testing / future multiplayer */
-window.Tumult={newGame,act,aiTurn,fix,pers,cutValue,aiLabel,targets,offerable,share,maybeOffer,pack,unpack,get state(){return S},get _on(){return ON}};
+window.Tumult={newGame,act,aiTurn,fix,pers,cutValue,aiLabel,quickBuy,buildPlan,targets,offerable,share,maybeOffer,pack,unpack,get state(){return S},get _on(){return ON}};
 }
 </script>
 </body>
