@@ -233,7 +233,7 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 {
 /* ================= ENGINE (pure state + actions; JSON-serialisable for future multiplayer) ================= */
 const SZ=30,R3=Math.sqrt(3);
-const TIERS=[null,{n:'Forager',c:10,u:2},{n:'Spearman',c:20,u:6},{n:'Knight',c:30,u:18},{n:'Warlord',c:40,u:54}];
+const TIERS=[null,{n:'Forager',c:5,u:2},{n:'Spearman',c:10,u:6},{n:'Knight',c:15,u:18},{n:'Warlord',c:20,u:54}];
 const TOWER=15,GRAVE=2,PALM=.25,PINE=.15;
 const SIZES={s:[22,17,'Small'],m:[32,24,'Medium'],l:[44,33,'Large'],x:[58,43,'Huge']};
 const PAL=[['Moss','#9fcf63','#4f7a22'],['Coral','#f08a68','#a8452a'],['Saffron','#f3c74f','#9a7210'],['Lilac','#b79be6','#6146a0'],['Sky','#74c3e6','#2a7299'],['Rose','#ef9ac0','#a5406a']];
@@ -450,7 +450,7 @@ function aiTurn(s){
     for(const t of s.ts){
       if(t.o!==p)continue;
       const units=t.hexes.filter(k=>s.hx[k].u&&!s.hx[k].m),c=t.cap>=0?s.hx[t.cap]:null;
-      if(!units.length&&(!c||c.f<10))continue;
+      if(!units.length&&(!c||c.f<TIERS[1].c))continue;
       const B=borders(s,t);if(!B.length)continue;
       for(const i of units){const u=s.hx[i].u;for(const b of B)if(u>b.pr){const v=b.v-u*.5;if(!mv||v>mv.v)mv={v,a:{type:'move',from:i,to:b.j}}}}
       if(mv||!c)continue;
