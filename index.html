@@ -109,6 +109,8 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 .pulse{animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{stroke-opacity:.3;fill-opacity:.42}}
 @media(prefers-reduced-motion:reduce){.bob,.pulse{animation:none}}
+#goal{margin:0;padding:8px 12px;border-radius:12px;background:#3b3520;color:#ffeab0;font-weight:700;font-size:14px;line-height:1.4}
+#goal.alert{background:#6a2b1f;color:#ffe0d4}
 @media(max-width:860px){html,body{height:auto}body{display:block}main{display:block}#wrap{height:68vh;min-height:340px}aside{overflow:visible}#mini{width:120px}}
 </style>
 </head>
@@ -123,6 +125,7 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
 </div>
 <aside>
   <div id="turnbar"><span id="who"></span><span id="turn"></span></div>
+  <p id="goal" hidden></p>
   <p id="mode" hidden></p>
   <div id="terr"></div>
   <div id="shop"></div>
@@ -136,11 +139,12 @@ select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--card)
     <li>A starved unit leaves a grave. Graves and trees make no food. Move or place a unit on one in your territory to clear it; that ends the unit's turn.</li>
     <li>A grave left for two of your turns becomes a tree: a palm on the coast, a pine inland. Each round palms creep to neighbouring coast hexes and pines fill hexes that touch two pines (a 25% and 15% chance per hex), so keep clearing them.</li>
     <li>Spend food on units or towers. Place them inside the territory, or straight onto a neighbouring hex to conquer it.</li>
-    <li>Double-click (or double-tap) a hex to act fast. Idle units go first: the nearest idle Forager moves onto your hex or joins your unit there, and the weakest idle unit strong enough takes an enemy hex. If none is free, it buys a Forager, or the cheapest unit that can take the enemy hex.</li>
+    <li>Double-click (or double-tap) a hex to act fast. Idle units go first: the nearest idle Forager moves onto your hex or joins your unit there, and the weakest idle unit strong enough takes an enemy hex. If none is free, it makes one as cheaply as it can: it joins two idle Foragers, adds a bought Forager to an idle one, or buys a Forager or Spearman. It never builds anything above a Spearman: Knights and Warlords are yours to make.</li>
     <li>A unit can take any hex touching its territory if it is stronger than every guard there: units, towers (2) and halls (1) on that hex and on the defender's hexes beside it.</li>
     <li>Move a unit onto another to combine them: strengths add, up to 4. A Warlord beats everything below it.</li>
     <li>Moving inside your territory is free. Conquering ends that unit's turn.</li>
-    <li>Cut a hall off and the territory loses its store. The last realm with a territory wins.</li>
+    <li>Cut a hall off and the territory loses its store. In Classic, the last realm with a territory wins.</li>
+    <li>Portal mode (2, 3 or 6 realms): the island is built from one shape, turned around the centre and mirrored, so every realm's side is a mirror image of itself and every realm starts with the same lands, halls and border towers. With 2 or 6 realms, the thin lines of grey hexes where two sides meet belong to no one: any unit can take them. Turn 1 is for setting up: no realm can attack another. The hexagon in the centre is walled off and belongs to no one. After turn 10 the walls drop and any unit can take its hexes. Own every portal hex when you end your turn and still own them all when your next turn starts, and you win. Taking back a single portal hex in between stops it. You can also still win by being the last realm standing.</li>
     <li>Games: one screen lists your online games and the game on this device. Under New game, choose Online with friends or On this device. For an online game, send the invite link; friends open it, pick a name and take a seat, with no account needed. Your moves stay on your device until you press End turn. The red number shows how many games are waiting for your turn. Online, you can surrender at any time, even when it isn't your turn. The game's creator can send each player a seat link (Seat links, under the game) that puts them back in their seat on any device.</li>
     <li>Every AI realm has its own personality, shown next to its name in the players list: Aggressive, Cautious, Vengeful (goes after whoever took its land), Strangler (cuts territories off from their halls so they starve), Heavy-handed (big units) or Builder (towers). Each game deals new ones.</li>
     <li>Once you hold 60% of the island and only AI realms are left, they offer to surrender. Decline and they ask again at 70%, 80% and so on. You can surrender too.</li>
@@ -251,7 +255,153 @@ function vnoise(R,w,h,cell){
     return(g(xi,yi)*(1-sx)+g(xi+1,yi)*sx)*(1-sy)+(g(xi,yi+1)*(1-sx)+g(xi+1,yi+1)*sx)*sy};
 }
 
+/* ---------- Portal mode ----------
+   A rotationally symmetric island: every realm gets an identical share, turned around the centre.
+   In the centre a walled hexagon of unowned hexes opens after turn WALL_TURN. Own all of it at the
+   end of your turn and still own all of it when your next turn starts, and you win. */
+const PORTAL={s:[8,2],m:[11,2],l:[15,3],x:[19,4]}; // island radius, portal radius
+const WALL_TURN=10;
+const NEU=['Portal','#e9dfbb','#a39468'];
+function col(o){return PAL[o]||NEU}
+// unclaimed land on the lines between sides (hexes no realm can hold without breaking the symmetry)
+const WILD=['Unclaimed','#c9cfb8','#8a927a'];
+function hexCol(s,i){const o=s.hx[i].o;return o>=0?PAL[o]:isPortal(s,i)?NEU:WILD}
+function isPortal(s,i){return !!s.portal&&s.portal.includes(i)}
+// hexes that cannot be taken right now: the walled portal, and in round 1 (the setup round) every other realm's land
+function setupRound(s){return s.mode==='portal'&&s.turn===1}
+function closed(s,j){return wallsUp(s)&&isPortal(s,j)||setupRound(s)&&s.hx[j].o>=0}
+function wallsUp(s){return s.mode==='portal'&&s.turn<=WALL_TURN}
+function holdsPortal(s,p){return !!s.portal&&s.portal.length>0&&s.portal.every(i=>s.hx[i].o===p)}
+function portalOk(n){return 6%n===0} // exact rotational symmetry on hexes needs 2, 3 or 6 realms
+function newPortal(cfg){
+  const [RAD,PR]=PORTAL[cfg.size]||PORTAL.l,P=cfg.players.length,step=6/P;
+  const w=2*RAD+3,h=2*RAD+3,n=w*h,cq=RAD+1,cr=RAD+1;
+  const ax=i=>{const q=i%w,r=(i/w)|0;return [q-(r-(r&1))/2,r]};
+  const C0=ax(cr*w+cq),rel=i=>{const a=ax(i);return [a[0]-C0[0],a[1]-C0[1]]};
+  const idx=([x,z])=>{const r=z+C0[1],q=x+C0[0]+(r-(r&1))/2;return r<0||r>=h||q<0||q>=w?-1:r*w+q};
+  const rot=([x,z])=>[-z,x+z];                       // a 60° turn about the centre
+  const rotN=(c,k)=>{for(let t=0;t<((k%6)+6)%6;t++)c=rot(c);return c};
+  const dist=([x,z])=>(Math.abs(x)+Math.abs(z)+Math.abs(x+z))/2;
+  const far=(a,b)=>dist([a[0]-b[0],a[1]-b[1]]);
+  const d2=(a,b)=>{const dx=a[0]-b[0],dz=a[1]-b[1];return dx*dx+dz*dz+(dx+dz)*(dx+dz)};
+  const ck=c=>c[0]*1000+c[1],same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
+  // The map's symmetries: P turns, each with or without a mirror through the middle of realm 0's side,
+  // and what each one does to realm numbers (a turn moves every realm on; a mirror swaps sides).
+  const MIR={6:([x,z])=>[z,x],3:([x,z])=>[-x,x+z],2:([x,z])=>[-x-z,z]}[P];
+  const G=[];
+  for(let k=0;k<P;k++){G.push({f:c=>rotN(c,k*step),o:o=>(o+k)%P});G.push({f:c=>rotN(MIR(c),k*step),o:o=>((k-o)%P+P)%P})}
+  // Every hex has a representative: the first of its mirror and turned copies. Equal representatives, equal fate.
+  const repOf=c=>{let b=null;for(const g of G){const v=g.f(c);if(!b||ck(v)<ck(b))b=v}return b};
+  const toward=(rep,c)=>G.find(g=>same(g.f(rep),c));        // a symmetry that carries rep onto c
+  const fits=(c,o)=>G.every(g=>!same(g.f(c),c)||g.o(o)===o);  // owner o is allowed on c without breaking symmetry
+  for(let tries=0;;tries++){
+    const R=rng(cfg.seed+tries*7919),nz=vnoise(R,w+4,h+4,Math.max(2.5,RAD/2.6)),nz2=vnoise(R,w+4,h+4,1.8);
+    const s={w,h,hx:[],players:cfg.players.map(p=>({ai:p.ai,alive:true})),cur:0,turn:1,winner:-1,seed:cfg.seed,mode:'portal',portal:[],hold:-1};
+    const NN=N(s);
+    for(let i=0;i<n;i++)s.hx.push({land:false,o:-1,u:0,m:false,tw:false,cap:false,f:0,g:0,tr:0});
+    const REP=[],TO=[];
+    for(let i=0;i<n;i++){const c=rel(i);REP[i]=repOf(c);TO[i]=toward(REP[i],c)}
+    // land: a hexagon with bays bitten out of the coast, the same in every copy
+    for(let i=0;i<n;i++){
+      const c=rel(i),d=dist(c);if(d>RAD)continue;
+      if(d<=PR){s.hx[i].land=true;s.portal.push(i);continue}
+      const r=REP[i],px=r[0]+r[1]/2+RAD+2,py=r[1]*.866+RAD+2;
+      if(d<=RAD-(nz(px,py)*2.6+nz2(px,py)*1.2))s.hx[i].land=true;
+    }
+    const seen=new Uint8Array(n),q=[cr*w+cq];seen[q[0]]=1;
+    for(let k=0;k<q.length;k++)for(const j of NN[q[k]])if(j>=0&&!seen[j]&&s.hx[j].land){seen[j]=1;q.push(j)}
+    s.hx.forEach((x,i)=>{if(!seen[i])x.land=false});
+    // Seeds for the starting blobs: representatives spaced apart from every copy of the others (and of themselves)
+    const gap=P===2&&RAD>=14?3:4,cand=[];
+    for(let i=0;i<n;i++){const c=rel(i);if(s.hx[i].land&&!isPortal(s,i)&&dist(c)>=PR+2&&same(REP[i],c))cand.push(c)}
+    for(let i=cand.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[cand[i],cand[j]]=[cand[j],cand[i]]}
+    const seeds=[],imgs=[];   // imgs: every copy of every seed, with the symmetry that made it
+    for(const c of cand){
+      const allowed=[...Array(P).keys()].filter(o=>fits(c,o));if(!allowed.length)continue;
+      const mine=G.map(g=>g.f(c)).filter(v=>!same(v,c));
+      if(mine.some(v=>far(c,v)<gap))continue;
+      if(imgs.some(m=>far(c,m.c)<gap))continue;
+      const j=seeds.length;seeds.push({c,allowed});
+      G.forEach(g=>imgs.push({c:g.f(c),j,g}));
+    }
+    if(seeds.length<2&&tries<20)continue;
+    // For each land hex's representative, the seed copies sorted nearest first
+    const order=new Map();
+    for(let i=0;i<n;i++){
+      const x=s.hx[i];if(!x.land||isPortal(s,i))continue;const k=ck(REP[i]);if(order.has(k))continue;
+      const r=REP[i];order.set(k,imgs.map((m,t)=>[d2(r,m.c),ck(m.c),t]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(a=>imgs[a[2]]));
+    }
+    // owners: a hex goes to its nearest seed's realm, unless that would break the symmetry; hexes no realm
+    // can hold symmetrically (on the line between two sides) stay unclaimed
+    const assign=off=>{
+      const own=new Int8Array(n).fill(-1),memo=new Map();
+      for(let i=0;i<n;i++){
+        const x=s.hx[i];if(!x.land||isPortal(s,i))continue;const k=ck(REP[i]);
+        if(!memo.has(k)){let o=-1;for(const m of order.get(k)){const v=m.g.o(off[m.j]);if(fits(REP[i],v)){o=v;break}}memo.set(k,o)}
+        const o=memo.get(k);own[i]=o<0?-1:TO[i].o(o);
+      }
+      return own;
+    };
+    const biggest=own=>{
+      const sn=new Uint8Array(n);let big=0;
+      for(let i=0;i<n;i++){if(sn[i]||own[i]<0)continue;const c=[i];sn[i]=1;
+        for(let a=0;a<c.length;a++)for(const j of NN[c[a]])if(j>=0&&!sn[j]&&own[j]===own[i]){sn[j]=1;c.push(j)}
+        if(c.length>big)big=c.length}
+      return big;
+    };
+    // pick seed owners that keep the largest starting territory as small as possible
+    let off=seeds.map(sd=>sd.allowed[Math.floor(R()*sd.allowed.length)]),own=assign(off),score=biggest(own);
+    for(let pass=0;pass<3;pass++){
+      let better=false;
+      for(let j=0;j<seeds.length;j++)for(const o of seeds[j].allowed){
+        if(o===off[j])continue;const t=off.slice();t[j]=o;const ow=assign(t),sc=biggest(ow);
+        if(sc<score){off=t;own=ow;score=sc;better=true}
+      }
+      if(!better)break;
+    }
+    s.hx.forEach((x,i)=>{if(x.land)x.o=isPortal(s,i)?-1:own[i]});
+    s.rs=cfg.seed|0;s.center=cr*w+cq;
+    fix(s);
+    // Halls: the deepest hex of each territory (ties: the representative that comes first, so copies agree)
+    const rk=i=>ck(REP[i]);
+    s.hx.forEach(x=>{x.cap=false});
+    for(const t of s.ts){
+      if(t.hexes.length<2)continue;
+      const inT=new Set(t.hexes),depth=new Map(),q2=[];
+      for(const k of t.hexes)if(NN[k].some(j=>!inT.has(j))){depth.set(k,0);q2.push(k)}
+      for(let a=0;a<q2.length;a++)for(const j of NN[q2[a]])if(inT.has(j)&&!depth.has(j)){depth.set(j,depth.get(q2[a])+1);q2.push(j)}
+      // a territory lying across a mirror line keeps its hall on that line (where the mirror leaves it in place),
+      // (a territory holding any hex on a mirror line is its own mirror image); otherwise its deepest hex
+      const onLine=k=>G.some((g,gi)=>gi>0&&same(g.f(rel(k)),rel(k)));
+      const sc=k=>(onLine(k)?100:0)+(depth.get(k)??0);
+      let best=-1;for(const k of t.hexes){const a=sc(k),b=best<0?-1:sc(best);if(a>b||a===b&&(rk(k)<rk(best)||rk(k)===rk(best)&&k<best))best=k}
+      s.hx[best].cap=true;
+    }
+    // A territory can be its own mirror image without touching the mirror line (its halves meet across it);
+    // no single hall fits it symmetrically, so build a different map
+    const hallsFit=s.hx.every((x,i)=>!x.cap||G.every(g=>{const j=idx(g.f(rel(i)));return j>=0&&s.hx[j].cap}));
+    if(!hallsFit&&tries<40)continue;
+    // Border towers, every 3 hexes or so, placed a whole set of copies at a time
+    const edge=i=>{const x=s.hx[i];return x.land&&x.o>=0&&!x.cap&&NN[i].some(j=>j>=0&&s.hx[j].land&&s.hx[j].o>=0&&s.hx[j].o!==x.o)};
+    const groups=new Map();
+    for(let i=0;i<n;i++)if(edge(i)){const k=rk(i);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(i)}
+    const placed=[];
+    for(const k of [...groups.keys()].sort((a,b)=>a-b)){
+      const g=groups.get(k);
+      if(g.every(i=>placed.every(p=>s.hx[p].o!==s.hx[i].o||hexDistIdx(s,i,p)>=3))){g.forEach(i=>{s.hx[i].tw=true;placed.push(i)})}
+    }
+    fix(s);
+    // fair start: everyone has exactly one turn's income on their first turn
+    // (realm 0 gets it now; the others collect it when their first turn starts)
+    for(const t of s.ts)if(t.cap>=0)s.hx[t.cap].f=t.o===0?t.hexes.length:0;
+    checkAlive(s);
+    if(s.players.some(p=>!p.alive)&&tries<20)continue;
+    return s;
+  }
+}
+
 function newGame(cfg){
+  if(cfg.mode==='portal'&&portalOk(cfg.players.length))return newPortal(cfg);
   const [w,h]=SIZES[cfg.size]||SIZES.l;
   for(let tries=0;;tries++){
     const R=rng(cfg.seed+tries*7919);
@@ -310,7 +460,7 @@ function coastal(s,i){return N(s)[i].some(j=>j<0||!s.hx[j].land)}
 function grow(s){
   const NN=N(s),add=[];
   s.hx.forEach((h,i)=>{
-    if(!h.land||h.u||h.tw||h.cap||h.g||h.tr)return;
+    if(!h.land||h.o<0||h.u||h.tw||h.cap||h.g||h.tr)return;
     let pine=0,palm=0;for(const j of NN[i])if(j>=0){const x=s.hx[j];if(x.tr===2)pine++;else if(x.tr===1)palm++}
     if(palm&&coastal(s,i)&&rnd(s)<PALM)add.push([i,1]);
     else if(pine>=2&&rnd(s)<PINE)add.push([i,2]);
@@ -323,7 +473,7 @@ function grow(s){
 function fix(s,pref){
   const n=s.hx.length,tid=new Array(n).fill(-1),ts=[],NN=N(s);
   for(let i=0;i<n;i++){
-    const h=s.hx[i];if(!h.land||tid[i]>=0)continue;
+    const h=s.hx[i];if(!h.land||h.o<0||tid[i]>=0)continue;
     const id=ts.length,hexes=[i];tid[i]=id;
     for(let q=0;q<hexes.length;q++)for(const j of NN[hexes[q]])if(j>=0&&tid[j]<0&&s.hx[j].land&&s.hx[j].o===h.o){tid[j]=id;hexes.push(j)}
     const t={o:h.o,hexes,cap:-1};ts.push(t);
@@ -371,6 +521,7 @@ function targets(s,from,tier,t){
   for(const k of t.hexes)for(const j of NN[k]){
     if(j<0||seen.has(j))continue;seen.add(j);
     const x=s.hx[j];if(!x.land||x.o===p||s.tid[j]===id)continue;
+    if(closed(s,j))continue;
     if(tier>prot(s,j))out.set(j,'take');
   }
   return out;
@@ -384,6 +535,8 @@ function place(s,to,tier,moved,kind,p){
 }
 function startTurn(s){
   const p=s.cur;s.died=0;
+  // Portal: a realm that held the whole portal since the end of its last turn wins now
+  if(s.mode==='portal'&&s.hold===p){if(holdsPortal(s,p)){s.winner=p;s.how='portal';return}s.hold=-1}
   const gr=s.players[p].gr;if(gr)for(const q in gr){gr[q]=Math.round(gr[q]*85)/100;if(gr[q]<.2)delete gr[q]}
   const kill=k=>{const h=s.hx[k];h.u=0;h.m=false;h.g=GRAVE;s.died++};
   s.hx.forEach((h,i)=>{if(h.o===p){h.m=false;if(h.g){h.g--;if(!h.g)h.tr=coastal(s,i)?1:2}}});
@@ -398,6 +551,11 @@ function startTurn(s){
   fix(s);
 }
 function nextTurn(s){
+  if(s.mode==='portal'){
+    // ending a turn in full control of the open portal starts the countdown to a win
+    if(!wallsUp(s)&&holdsPortal(s,s.cur))s.hold=s.cur;else if(s.hold===s.cur)s.hold=-1;
+    if(s.hold>=0&&!s.players[s.hold].alive)s.hold=-1;
+  }
   let n=s.cur,round=false;
   for(let g=0;g<s.players.length;g++){n=(n+1)%s.players.length;if(n===0){s.turn++;round=true}if(s.players[n].alive)break}
   if(round)grow(s);
@@ -479,15 +637,44 @@ function score(s,k,p){
   v+=c*1.5*(.5+P.ca);if(own.size>1)v+=12;
   const g=s.players[p].gr?.[h.o]||0;v+=Math.min(g,15)*P.ve*1.6;
   if(P.cu>=.3)v+=P.cu*cutValue(s,k);
+  if(s.mode==='portal'&&isPortal(s,k)){
+    // the open portal is worth a lot to everyone; breaking someone's hold on it is worth everything
+    const mine=s.portal.filter(i=>s.hx[i].o===p).length;
+    v+=30+mine*8;
+    if(s.hold>=0&&s.hold!==p&&h.o===s.hold)v+=400;
+    else if(s.portal.some(i=>i!==k&&s.hx[i].o!==p)===false)v+=200; // this hex completes our hold
+  }
   return v;
+}
+function hexDistIdx(s,a,b){
+  const ax=i=>{const q=i%s.w,r=(i/s.w)|0;return [q-(r-(r&1))/2,r]},A=ax(a),B=ax(b),dx=A[0]-B[0],dz=A[1]-B[1];
+  return (Math.abs(dx)+Math.abs(dz)+Math.abs(dx+dz))/2;
 }
 function borders(s,t){
   const p=t.o,NN=N(s),seen=new Set(),out=[];
-  for(const k of t.hexes)for(const j of NN[k]){if(j<0||seen.has(j))continue;seen.add(j);const x=s.hx[j];if(!x.land||x.o===p)continue;out.push({j,pr:prot(s,j),v:score(s,j,p)})}
+  for(const k of t.hexes)for(const j of NN[k]){if(j<0||seen.has(j))continue;seen.add(j);const x=s.hx[j];if(!x.land||x.o===p||closed(s,j))continue;out.push({j,pr:prot(s,j),v:score(s,j,p)})}
   return out;
+}
+// Portal's setup round: nobody can attack, so guard the border. Unguarded border hexes get a defender
+// (bigger for heavy-handed realms), most exposed first, while the territory can still feed them.
+function aiSetup(s,p,P){
+  const NN=N(s),tier=P.bg>=.6?3:2,spend=.55+.3*P.ca;
+  for(const t0 of s.ts.filter(t=>t.o===p&&t.cap>=0)){
+    const budget=s.hx[t0.cap].f*(1-spend);
+    for(let guard=0;guard<200;guard++){
+      const t=s.ts.find(x=>x.cap===t0.cap&&x.o===p);if(!t)break;
+      const c=s.hx[t.cap],T=TIERS[tier];if(c.f-T.c<budget)break;
+      if(inc(s,t)-upk(s,t)-T.u<1)break;
+      const enemy=k=>NN[k].filter(j=>j>=0&&s.hx[j].land&&s.hx[j].o>=0&&s.hx[j].o!==p).length;
+      let bk=-1,bv=0;
+      for(const k of t.hexes){const h=s.hx[k];if(h.u||h.tw||h.cap||h.g||h.tr||prot(s,k)>=tier)continue;const e=enemy(k);if(e>bv){bv=e;bk=k}}
+      if(bk<0||!act(s,{type:'buy',t:t.cap,tier,to:bk}))break;
+    }
+  }
 }
 function aiTurn(s){
   const p=s.cur,NN=N(s),rep=new Set(),P=pers(s,p);
+  if(setupRound(s)){aiSetup(s,p,P);return}
   // the bar a move or buy must clear: cautious realms wait for good chances, aggressive ones take anything
   const bar=(P.ca-P.ag)*8,reserve=Math.round(P.ca*14),turnsCover=Math.max(.5,1.5+3*P.ca-1.5*P.ag);
   // heavy-handed realms join two idle units into a bigger one, only when the territory can feed it
@@ -532,7 +719,8 @@ function aiTurn(s){
         const T=TIERS[tier];if(c.f<T.c)break;
         if(c.f-T.c<reserve&&tier>1)continue;
         if(tier===1&&P.bg>=.6&&t.hexes.some(k=>s.hx[k].u))continue;
-        const net=income+1-up-T.u;if(net<0&&c.f-T.c<-net*turnsCover)continue;
+        // running at a loss is only allowed with savings for several turns: when the store runs dry, every unit starves
+        const net=income+1-up-T.u;if(net<0&&c.f-T.c<-net*Math.max(3,turnsCover*2))continue;
         if(net<0&&P.ca>=.6)continue;
         for(const b of B)if(b.pr<tier){
           const over=tier-1-b.pr;if(over>0&&P.bg<.4)continue;
@@ -558,7 +746,10 @@ function aiTurn(s){
       if(blocked.length>=3&&c.f>=TIERS[1].c+4&&inc(s,t)-upk(s,t)-TIERS[1].u>=1){act(s,{type:'buy',t:t.cap,tier:1,to:blocked[0]});cleared=true;break}
     }
     if(cleared)continue;
-    const front=k=>NN[k].filter(j=>j>=0&&s.hx[j].land&&s.hx[j].o!==p).length;
+    // idle units drift to the front; in Portal they also gather near the centre as the walls are about to drop,
+    // and units standing on the portal stay to guard it
+    const pull=s.mode==='portal'&&s.turn>=WALL_TURN-3&&s.center!=null;
+    const front=k=>NN[k].filter(j=>j>=0&&s.hx[j].land&&s.hx[j].o!==p).length+(pull?(isPortal(s,k)?6:0)-hexDistIdx(s,k,s.center)*.35:0);
     const units=[];s.hx.forEach((h,i)=>{if(h.o===p&&h.u&&!h.m)units.push(i)});
     for(const i of units){
       const t=terrAt(s,i);if(!t||t.cap<0)continue;
@@ -578,7 +769,7 @@ const CORN=[0,1,2,3,4,5].map(k=>{const a=Math.PI/180*(60*k-30);return [Math.cos(
 const HEXW=R3*SZ;
 let S=null,sel=null,selT=-1,undo=[],busy=false,watch=false,msg='',news=[],note='';
 let cam=null,BB=null,VB=[0,0,800,600],mm=null,needFocus=true;
-const cfg={n:4,size:'l',ai:[false,true,true,true,true,true]};
+const cfg={n:4,size:'l',mode:'classic',ai:[false,true,true,true,true,true]};
 
 function C(i){const q=i%S.w,r=(i/S.w)|0;return [HEXW*(q+.5*(r&1)),1.5*SZ*r]}
 function poly(i,dy=0){const [x,y]=C(i);return CORN.map(([a,b])=>(x+a).toFixed(1)+','+(y+b+dy).toFixed(1)).join(' ')}
@@ -641,7 +832,7 @@ function buildMini(){
   S.hx.forEach((h,i)=>{
     if(!h.land)return;const [x,y]=C(i);
     g.beginPath();CORN.forEach(([a,b],k)=>k?g.lineTo(x+a*1.08,y+b*1.08):g.moveTo(x+a*1.08,y+b*1.08));g.closePath();
-    g.fillStyle=PAL[h.o][1];g.fill();
+    g.fillStyle=hexCol(S,i)[1];g.fill();
     if(h.cap||h.u||h.tr){g.fillStyle=h.cap?'#fff':h.tr?'#1f5a34':'rgba(10,30,40,.75)';g.beginPath();g.arc(x,y,h.cap?11:h.tr?10:8,0,7);g.fill()}
   });
   mm={sc,d};
@@ -669,23 +860,32 @@ function renderMap(){
   const m=SZ*1.6;BB={x:x0-m,y:y0-m-8,w:x1-x0+2*m,h:y1-y0+2*m+16};
   mapEl.setAttribute('viewBox',`${BB.x.toFixed(1)} ${BB.y.toFixed(1)} ${BB.w.toFixed(1)} ${BB.h.toFixed(1)}`);
   mapEl.setAttribute('width',BB.w.toFixed(1));mapEl.setAttribute('height',BB.h.toFixed(1));
-  const parts=[];let bd='',st='',cl='',be='';
+  const parts=[];let bd='',st='',cl='',be='',wl='';
   const selTid=selT>=0&&s.hx[selT]&&s.hx[selT].o===s.cur&&human()?s.tid[selT]:-2;
+  const pset=new Set(s.portal||[]);
   for(const i of land){
-    const P=poly(i),pc=PAL[s.hx[i].o],[x,y]=C(i);
+    const P=poly(i),pc=hexCol(s,i),[x,y]=C(i);
     cl+='M'+poly(i,7)+'Z';be+='M'+P+'Z';
     parts.push(`<polygon class="h" data-i="${i}" points="${P}" fill="${pc[1]}" stroke="${pc[2]}"/>`);
     NN[i].forEach((j,d)=>{
-      const jl=j>=0&&s.hx[j].land,b1=jl&&j>i&&s.hx[j].o!==s.hx[i].o,b2=s.tid[i]===selTid&&(!jl||s.tid[j]!==selTid);
-      if(!b1&&!b2)return;
+      const jl=j>=0&&s.hx[j].land,b1=jl&&j>i&&s.hx[j].o!==s.hx[i].o,b2=s.tid[i]===selTid&&(!jl||s.tid[j]!==selTid),b3=pset.has(i)&&!pset.has(j);
+      if(!b1&&!b2&&!b3)return;
       const a=CORN[d],b=CORN[(d+1)%6],e=`M${(x+a[0]).toFixed(1)} ${(y+a[1]).toFixed(1)}L${(x+b[0]).toFixed(1)} ${(y+b[1]).toFixed(1)}`;
-      if(b1)bd+=e;if(b2)st+=e;
+      if(b1)bd+=e;if(b2)st+=e;if(b3)wl+=e;
     });
   }
   let a=`<path d="${cl}" fill="#072029" stroke="#072029" stroke-width="9" stroke-linejoin="round"/>`;
   a+=`<path d="${be}" fill="#e8d6a2" stroke="#e8d6a2" stroke-width="9" stroke-linejoin="round"/>`;
   a+=`<g stroke-width="1" stroke-opacity=".5">${parts.join('')}</g>`;
-  a+=`<g pointer-events="none" fill="none" stroke-linecap="round"><path d="${bd}" stroke="#123341" stroke-opacity=".7" stroke-width="2.6"/><path d="${st}" stroke="#fff" stroke-width="3.6"/>`;
+  a+=`<g pointer-events="none" fill="none" stroke-linecap="round"><path d="${bd}" stroke="#123341" stroke-opacity=".7" stroke-width="2.6"/>`;
+  if(wl){
+    // Portal walls: solid stone while up; once down, a gold outline, in the holder's colour while someone holds it all
+    const holder=s.hold>=0&&holdsPortal(s,s.hold)?s.hold:-1;
+    if(wallsUp(s))a+=`<path d="${wl}" stroke="#3e352c" stroke-width="9"/><path d="${wl}" stroke="#b9a983" stroke-width="4.5"/><path d="${wl}" stroke="#e2d6b4" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+    else if(holder>=0)a+=`<path d="${wl}" stroke="#fff" stroke-width="7"/><path class="pulse" d="${wl}" stroke="${PAL[holder][2]}" stroke-width="4"/>`;
+    else a+=`<path d="${wl}" stroke="#ffd76a" stroke-width="3.5" stroke-dasharray="7 6"/>`;
+  }
+  a+=`<path d="${st}" stroke="#fff" stroke-width="3.6"/>`;
   if(sel&&sel.kind==='unit'&&human())a+=`<polygon points="${poly(sel.from)}" fill="#fff" fill-opacity=".28" stroke="#fffbe0" stroke-width="3"/>`;
   for(const [k,kind] of tg){
     const [x,y]=C(k);
@@ -698,7 +898,7 @@ function renderMap(){
   for(const i of land){
     const h=s.hx[i];if(!h.cap&&!h.tw&&!h.u&&!h.g&&!h.tr)continue;
     const [x,y]=C(i),id=h.cap?'hall':h.tw?'tower':h.u?'t'+h.u:h.g?'grave':h.tr===1?'palm':'pine';
-    const u=`<use href="#${id}" x="${(x-20).toFixed(1)}" y="${y-27}" width="40" height="40" color="${PAL[h.o][2]}"/>`;
+    const u=`<use href="#${id}" x="${(x-20).toFixed(1)}" y="${y-27}" width="40" height="40" color="${col(h.o)[2]}"/>`;
     if(h.u&&h.o===s.cur&&me)sp.push(h.m?`<g opacity=".7">${u}</g>`:`<g class="bob">${u}</g>`);else sp.push(u);
     if(h.cap&&me&&h.o===s.cur){const w=String(h.f).length*7+10;sp.push(`<g transform="translate(${(x+6).toFixed(1)} ${y-22})"><rect x="0" y="-9" width="${w}" height="16" rx="8" fill="#0b2a36" stroke="none"/><text x="${w/2}" y="3.5" fill="#fff" stroke="none" font-size="11.5" font-weight="800" text-anchor="middle" font-family="Nunito,system-ui,sans-serif">${h.f}</text></g>`)}
   }
@@ -722,6 +922,18 @@ function renderPanel(){
     if($('mode-inv'))$('mode-inv').onclick=()=>invite(online.id);
     if($('mode-seat'))$('mode-seat').onclick=g?.host===ON.me?showSeatLinks:seatLink;
   }else mode.hidden=true;
+  const goal=$('goal');
+  if(s.mode==='portal'&&s.winner<0){
+    goal.hidden=false;
+    const holder=s.hold>=0&&holdsPortal(s,s.hold)?s.hold:-1,tot=s.portal.length,left=WALL_TURN-s.turn+1;
+    const own=s.players.map((_,i)=>s.portal.filter(k=>s.hx[k].o===i).length);
+    const lead=own.map((c,i)=>[c,i]).filter(([c])=>c>0).sort((a,b)=>b[0]-a[0]).slice(0,3).map(([c,i])=>`${pn(i)} ${c}`).join(', ');
+    goal.className=holder>=0?'alert':'';
+    goal.innerHTML=setupRound(s)?`Portal, turn 1: set up. No realm can attack another this turn, so buy units and guard your border. The portal's walls drop after turn ${WALL_TURN}.`
+      :wallsUp(s)?`Portal: the walls drop after turn ${WALL_TURN} (${left} more round${left>1?'s':''}). Then hold all ${tot} portal hexes from the end of your turn to the start of your next one to win.`
+      :holder>=0?`${pn(holder)} holds the whole portal! Take back any portal hex before ${pn(holder)}'s next turn, or ${pn(holder)} wins.`
+      :`The portal is open. Hold all ${tot} of its hexes from the end of your turn to the start of your next one to win.${lead?` Held now: ${lead} of ${tot}.`:''}`;
+  }else goal.hidden=true;
   $('turn').textContent='Turn '+s.turn;
   const t=selT>=0?terrAt(s,selT):null,mine=me&&t&&t.o===s.cur&&t.cap>=0;
   if(mine){
@@ -805,6 +1017,17 @@ function idleFor(k,need,mode){
   });
   return best;
 }
+// What makes hex k hard to take, in words: the strongest guard on it or on the defender's hexes beside it.
+function guardOf(k){
+  const h=S.hx[k];let best=null;
+  for(const j of [k,...N(S)[k]]){
+    if(j<0||!S.hx[j].land||S.hx[j].o!==h.o)continue;const x=S.hx[j],v=str(x);
+    if(!v||best&&v<=best.v)continue;
+    const w=x.u===v?`a ${TIERS[x.u].n}`:x.tw?'a tower':'a hall';
+    best={v,w,near:j!==k};
+  }
+  return best?best.w+(best.near?' next to it':' on it'):'nothing';
+}
 // Several actions as one step (one undo); if any fails, nothing changes.
 function doActs(list){
   snap();const keep=JSON.stringify(S);
@@ -854,10 +1077,14 @@ function quickBuy(k){
       else if(S.hx[t.cap].f<TIERS[1].c)why=`No idle Forager nearby, and not enough food: a Forager costs ${TIERS[1].c}.`;
       else a={type:'buy',t:t.cap,tier:1,to:k};
     }
+  }else if(closed(S,k)){
+    why=wallsUp(S)&&isPortal(S,k)?`The portal is walled off until after turn ${WALL_TURN}.`:'Turn 1 of Portal is for setting up: no realm can attack another yet.';
   }else{
     const need=prot(S,k)+1,from=need<=4?idleFor(k,need,'take'):-1;
     if(from>=0)a={type:'move',from,to:k};
     else if(need>4)why='Nothing can break that defence: it is guarded by a Warlord.';
+    // double-click only builds one level up from a Forager: Knights and Warlords are yours to make
+    else if(need>2)why=`Taking that hex needs a ${TIERS[need].n}: it is guarded by ${guardOf(k)}. Double-click only builds up to a Spearman, so buy or combine a ${TIERS[need].n} yourself.`;
     else{
       const T=TIERS[need],NN=N(S);
       const touch=S.ts.filter(t=>t.o===S.cur&&t.cap>=0&&NN[k].some(j=>j>=0&&S.tid[j]===S.tid[t.cap]));
@@ -984,7 +1211,8 @@ function showResign(){
 }
 function showEnd(){
   const w=S.winner,n=esc(pname(w)),hw=!S.players[w].ai;
-  const why=S.how==='surrender'?`The last rival realms surrendered to ${n} on turn ${S.turn}.`
+  const why=S.how==='portal'?`${n} held the whole portal for a full round and won on turn ${S.turn}.`
+    :S.how==='surrender'?`The last rival realms surrendered to ${n} on turn ${S.turn}.`
     :S.how==='resign'?`Every other realm surrendered or fell, leaving the island to ${n} on turn ${S.turn}.`
     :hw?'Victory in '+S.turn+' turns. Every realm answers to '+n+'.':n+' (AI) conquered the last rival realm on turn '+S.turn+'.';
   open(`<h2><i class="sw" style="background:${PAL[w][1]}"></i>${n} holds the island</h2><p>${why}</p><div class="row"><button id="go" class="pri">New game</button></div>`);
@@ -1069,7 +1297,7 @@ document.addEventListener('keydown',e=>{
    a private seat link that moves their seat to any device. A turn only saves if nobody moved first. */
 const ON={net:null,me:null,games:new Map(),base:new Map(),extra:new Map(),extraUnsub:new Map(),unsub:null,err:'',ready:false,swReg:null,first:true};
 let online=null,lobbyOpen=false,toastT=0;
-const cfgO={n:2,size:'m',ai:[false,false,true,true,true,true]};
+const cfgO={n:2,size:'m',mode:'classic',ai:[false,false,true,true,true,true]};
 const FB=self.HEXHOLD_FIREBASE||{};
 const configured=!!(FB.apiKey&&!/^PASTE/.test(FB.apiKey)&&FB.projectId);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1089,15 +1317,16 @@ async function shareLink(url,title,text){
 
 function pack(s){
   let h='';const f={};
-  s.hx.forEach((x,i)=>{h+=String.fromCharCode(48+(x.land?x.o+1:0))+x.u+(x.m?1:0)+(x.tw?1:0)+(x.cap?1:0)+(x.g||0)+(x.tr||0);if(x.cap)f[i]=x.f});
-  return JSON.stringify({w:s.w,h:s.h,hx:h,f,players:s.players.map(p=>{const o={ai:!!p.ai,alive:!!p.alive,resigned:!!p.resigned};if(p.pers)o.pers=p.pers;if(p.gr&&Object.keys(p.gr).length)o.gr=p.gr;return o}),cur:s.cur,turn:s.turn,winner:s.winner,seed:s.seed,rs:s.rs,offerAt:s.offerAt??null,how:s.how||null,died:s.died||0});
+  s.hx.forEach((x,i)=>{h+=String.fromCharCode(x.land?(x.o<0?47:49+x.o):48)+x.u+(x.m?1:0)+(x.tw?1:0)+(x.cap?1:0)+(x.g||0)+(x.tr||0);if(x.cap)f[i]=x.f});
+  return JSON.stringify({w:s.w,h:s.h,hx:h,f,players:s.players.map(p=>{const o={ai:!!p.ai,alive:!!p.alive,resigned:!!p.resigned};if(p.pers)o.pers=p.pers;if(p.gr&&Object.keys(p.gr).length)o.gr=p.gr;return o}),cur:s.cur,turn:s.turn,winner:s.winner,seed:s.seed,rs:s.rs,offerAt:s.offerAt??null,how:s.how||null,died:s.died||0,...(s.mode==='portal'?{mode:'portal',portal:s.portal,hold:s.hold??-1,center:s.center}:{})});
 }
 function unpack(str){
   const o=JSON.parse(str);
   const s={w:o.w,h:o.h,hx:[],players:o.players,cur:o.cur,turn:o.turn,winner:o.winner,seed:o.seed,rs:o.rs,died:o.died||0};
   if(o.offerAt!=null)s.offerAt=o.offerAt;if(o.how)s.how=o.how;
+  if(o.mode==='portal'){s.mode='portal';s.portal=o.portal||[];s.hold=o.hold??-1;s.center=o.center}
   for(let i=0;i<o.w*o.h;i++){const c=o.hx.slice(i*7,i*7+7),ow=c.charCodeAt(0)-48;
-    s.hx.push({land:ow>0,o:ow-1,u:+c[1],m:c[2]==='1',tw:c[3]==='1',cap:c[4]==='1',f:+(o.f[i]||0),g:+c[5],tr:+c[6]})}
+    s.hx.push({land:ow!==0,o:ow<0?-1:ow-1,u:+c[1],m:c[2]==='1',tw:c[3]==='1',cap:c[4]==='1',f:+(o.f[i]||0),g:+c[5],tr:+c[6]})}
   fix(s);return s;
 }
 function yourTurnGames(){return [...ON.games].filter(([,g])=>g.status==='active'&&g.curUid&&g.curUid===ON.me)}
@@ -1192,22 +1421,29 @@ function renderLocal(){
   if(!online&&S&&S.winner<0)st=S;
   else try{st=JSON.parse(localStorage.getItem(KEY));if(!st||st.winner>=0)st=null}catch(e){}
   if(!st){box.innerHTML='<p class="empty">No game on this device. Start one below.</p>';return}
-  const hum=st.players.filter(p=>!p.ai).length,size=SIZES[Object.keys(SIZES).find(k=>SIZES[k][0]===st.w)]?.[2]||'';
+  const hum=st.players.filter(p=>!p.ai).length,PT=st.mode==='portal';
+  const size=(SIZES[Object.keys(SIZES).find(k=>PT?PORTAL[k][0]*2+3===st.w:SIZES[k][0]===st.w)]?.[2]||'')+(PT?' · Portal':'');
   const dots=`<span class="seats">${st.players.map((p,i)=>`<i style="background:${PAL[i][1]}" title="${PAL[i][0]}: ${p.ai?'AI':'Human'}"></i>`).join('')}</span>`;
   box.innerHTML=`<ul class="glist"><li><span class="gn"><b>${online?'Your game on this device':'Current game'}</b><small>${size} · turn ${st.turn} · ${hum>1?hum+' players pass-and-play':'you against '+(st.players.length-1)+' AI'}</small>${dots}</span><button class="${online?'pri':'ghost'}" data-act="local">${online?'Continue':'Back to it'}</button></li></ul>`;
 }
 function renderNew(){
   const box=$('ng-body');if(!box)return;
   const O=ngMode==='online',c=O?cfgO:cfg;
+  const PT=c.mode==='portal';
+  if(PT&&!portalOk(c.n))c.n=c.n===4?3:6;
+  const counts=PT?[2,3,6]:[2,3,4,5,6];
   box.innerHTML=`<div class="frm">${O?'<label for="og-name">Game name</label><input id="og-name" maxlength="40" placeholder="Saturday island">':''}
-    <label for="ng-np">Realms</label><select id="ng-np">${[2,3,4,5,6].map(n=>`<option ${n===c.n?'selected':''}>${n}</option>`).join('')}</select>
+    <label for="ng-md">Mode</label><select id="ng-md"><option value="classic" ${PT?'':'selected'}>Classic: last realm standing</option><option value="portal" ${PT?'selected':''}>Portal: hold the centre</option></select>
+    <label for="ng-np">Realms</label><select id="ng-np">${counts.map(n=>`<option ${n===c.n?'selected':''}>${n}</option>`).join('')}</select>
     <label for="ng-sz">Island</label><select id="ng-sz">${Object.entries(SIZES).map(([v,z])=>`<option value="${v}" ${v===c.size?'selected':''}>${z[2]}</option>`).join('')}</select>
     ${O?'':`<label for="seed">Map seed</label><input id="seed" inputmode="numeric" value="${Math.floor(Math.random()*1e6)}">`}</div>
+    ${PT?`<p class="mute" style="margin:8px 0 0">A symmetric island: each realm's side is a mirror image of itself, and every realm starts with the same lands and border towers. Turn 1 is for setting up, with no attacks. The walled portal in the centre opens after turn ${WALL_TURN}; hold all of it for a full round to win. Portal needs 2, 3 or 6 realms so the island can be shared exactly.</p>`:''}
     <ul id="ng-seats" class="glist"></ul>
     <p id="ng-note">${O?'Open seats go to whoever opens your invite link first. Turn 1 begins when every open seat is taken.':'Several human realms take turns on this device, passing it between players.'}</p>`;
   const seats=()=>{$('ng-seats').innerHTML=Array.from({length:c.n},(_,i)=>`<li><i class="sw" style="background:${PAL[i][1]}"></i><span class="gn"><b>${PAL[i][0]}</b></span>${O&&i===0?'<small>You</small>':`<select id="ng-s${i}" data-i="${i}" aria-label="${PAL[i][0]}" style="width:150px"><option value="h" ${c.ai[i]?'':'selected'}>${O?'Open seat':'Human'}</option><option value="a" ${c.ai[i]?'selected':''}>AI</option></select>`}</li>`).join('')};
   seats();
   $('ng-np').onchange=e=>{c.n=+e.target.value;seats()};
+  $('ng-md').onchange=e=>{const nm=O?$('og-name')?.value:'',sd=$('seed')?.value;c.mode=e.target.value;renderNew();if(O&&nm)$('og-name').value=nm;if(sd&&$('seed'))$('seed').value=sd};
   $('ng-sz').onchange=e=>{c.size=e.target.value};
   $('ng-seats').onchange=e=>{const i=+e.target.dataset.i;if(!(O&&i===0))c.ai[i]=e.target.value==='a'};
   $('ng-go').textContent=O?'Create online game':'Start game';
@@ -1223,7 +1459,7 @@ function goState(){
 function startLocal(){
   const seed=parseInt($('seed')?.value,10)||Math.floor(Math.random()*1e6);
   leaveOnline(false);
-  S=newGame({size:cfg.size,seed,players:Array.from({length:cfg.n},(_,i)=>({ai:cfg.ai[i]}))});
+  S=newGame({size:cfg.size,mode:cfg.mode,seed,players:Array.from({length:cfg.n},(_,i)=>({ai:cfg.ai[i]}))});
   watch=!S.players.some(p=>!p.ai);news=[];msg='';cam=null;needFocus=true;close();flow();
 }
 function closeLobby(){lobbyOpen=false;close()}
@@ -1239,7 +1475,7 @@ function refreshLobby(){
   const op=all.filter(x=>x.g.status==='open');
   const fin=all.filter(x=>mine(x)&&x.g.status==='over').slice(0,6);
   const dots=g=>`<span class="seats">${(g.seats||[]).map((st,i)=>`<i class="${!st.ai&&!st.uid?'open':''}" style="background:${PAL[i][1]}" title="${esc(seatName(g,i))}: ${esc(seatLabel(st))}"></i>`).join('')}</span>`;
-  const size=g=>SIZES[g.size]?.[2]||'';
+  const size=g=>(SIZES[g.size]?.[2]||'')+(g.mode==='portal'?' · Portal':'');
   const item=(x,info,btns)=>`<li><span class="gn"><b>${esc(x.g.name||'Untitled island')}</b><small>${esc(info)}</small>${dots(x.g)}</span>${btns}</li>`;
   const del=x=>x.g.host===ON.me?`<button class="ghost" data-act="del" data-id="${esc(x.id)}">Delete</button>`:'';
   const sec=(t,arr,f,empty)=>`<h3>${t}</h3>${arr.length?`<ul class="glist">${arr.map(f).join('')}</ul>`:`<p class="empty">${empty}</p>`}`;
@@ -1279,10 +1515,10 @@ function createGame(){
   const gname=($('og-name')?.value.trim()||'Untitled island').slice(0,40);
   needName(async me=>{
     const seats=Array.from({length:cfgO.n},(_,i)=>({uid:i===0?ON.me:null,name:i===0?me:'',ai:i===0?false:!!cfgO.ai[i]}));
-    const st=newGame({size:cfgO.size,seed:Math.floor(Math.random()*1e9),players:seats.map(x=>({ai:x.ai}))});
+    const st=newGame({size:cfgO.size,mode:cfgO.mode,seed:Math.floor(Math.random()*1e9),players:seats.map(x=>({ai:x.ai}))});
     const openSeat=seats.some(x=>!x.ai&&!x.uid),now=Date.now();
     try{
-      const id=await ON.net.createGame({name:gname,size:cfgO.size,n:cfgO.n,seats,uids:[ON.me],host:ON.me,status:openSeat?'open':'active',cur:0,curUid:ON.me,turn:1,mv:0,winner:-1,created:now,updated:now},pack(st),rndKey());
+      const id=await ON.net.createGame({name:gname,size:cfgO.size,mode:cfgO.mode==='portal'&&portalOk(cfgO.n)?'portal':'classic',n:cfgO.n,seats,uids:[ON.me],host:ON.me,status:openSeat?'open':'active',cur:0,curUid:ON.me,turn:1,mv:0,winner:-1,created:now,updated:now},pack(st),rndKey());
       openGame(id);
       if(openSeat)showInvite(id,gname);else toast('Game created. Your turn!');
     }catch(e){console.error(e);toast('Couldn’t create the game. Try again.')}
